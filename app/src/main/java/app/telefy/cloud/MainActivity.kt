@@ -57,6 +57,7 @@ private fun TelefyApp() {
     var phone by remember { mutableStateOf("") }
     var rootUri by remember { mutableStateOf(prefs.getString("tree_uri", null)?.let(Uri::parse)) }
     var documents by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
+    var folderStack by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var storageError by remember { mutableStateOf<String?>(null) }
 
     fun loadFolder(uri: Uri?) {
@@ -81,6 +82,7 @@ private fun TelefyApp() {
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
                 rootUri = uri
+                folderStack = listOf(uri)
                 prefs.edit().putString("tree_uri", uri.toString()).apply()
                 loadFolder(uri)
                 selected = Tab.Files
@@ -90,7 +92,10 @@ private fun TelefyApp() {
         }
     }
 
-    LaunchedEffect(rootUri) { loadFolder(rootUri) }
+    LaunchedEffect(rootUri) {
+        folderStack = if (rootUri == null) emptyList() else listOf(rootUri!!)
+        loadFolder(rootUri)
+    }
 
     MaterialTheme(colorScheme = lightColorScheme(background = Canvas, surface = Color.White, primary = Ink, onBackground = Ink, onSurface = Ink)) {
         Box(Modifier.fillMaxSize().background(Canvas)) {
@@ -105,11 +110,22 @@ private fun TelefyApp() {
                     Tab.Files -> LocalFilesScreen(
                         documents = documents,
                         hasFolder = rootUri != null,
+                        currentFolderName = folderStack.lastOrNull()?.let { DocumentFile.fromTreeUri(context, it)?.name } ?: "Selected folder",
+                        isAtRoot = folderStack.size <= 1,
+                        onBack = {
+                            if (folderStack.size > 1) {
+                                folderStack = folderStack.dropLast(1)
+                                loadFolder(folderStack.lastOrNull())
+                            }
+                        },
                         error = storageError,
                         onChooseFolder = { folderPicker.launch(rootUri) },
                         onRefresh = { loadFolder(rootUri) },
                         onOpen = { document ->
-                            try {
+                            if (document.isDirectory) {
+                                folderStack = folderStack + document.uri
+                                loadFolder(document.uri)
+                            } else try {
                                 val intent = Intent(Intent.ACTION_VIEW).apply {
                                     setDataAndType(document.uri, context.contentResolver.getType(document.uri) ?: "*/*")
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -215,7 +231,7 @@ private fun LocalFilesScreen(
                 items(documents, key = { it.uri.toString() }) { doc ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
-                            .clickable(enabled = !doc.isDirectory) { onOpen(doc) }.padding(14.dp),
+                            .clickable { onOpen(doc) }.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
