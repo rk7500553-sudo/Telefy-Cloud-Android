@@ -63,6 +63,10 @@ private fun TelefyApp() {
     var countryCode by remember { mutableStateOf("+880") }
     var credentialMessage by remember { mutableStateOf<String?>(null) }
     var credentialsSaved by remember { mutableStateOf(credentialStore.hasCredentials()) }
+    val telegramAuthState = remember { mutableStateOf(TelegramAuthUiState()) }
+    val telegramManager = remember { TelegramClientManager(context, credentialStore) { state -> telegramAuthState.value = state } }
+    var loginCode by remember { mutableStateOf("") }
+    var twoStepPassword by remember { mutableStateOf("") }
     var rootUri by remember { mutableStateOf(prefs.getString("tree_uri", null)?.let(Uri::parse)) }
     var documents by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
     var folderStack by remember { mutableStateOf<List<Uri>>(emptyList()) }
