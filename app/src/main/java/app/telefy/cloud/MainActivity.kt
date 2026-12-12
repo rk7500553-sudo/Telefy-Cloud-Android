@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -82,39 +84,81 @@ private fun AccessHomeScreen(onConnect: () -> Unit) {
 
 @Composable
 private fun ConnectTelegramScreen(phone: String, onPhoneChange: (String) -> Unit, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", modifier = Modifier.size(30.dp)) }
+    // Compact, scroll-safe layout: keeps the complete form above the floating bottom bar.
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .padding(horizontal = 28.dp)
+            .padding(bottom = 116.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", modifier = Modifier.size(28.dp)) }
         }
-        Spacer(Modifier.height(54.dp))
-        Box(Modifier.size(172.dp).clip(RoundedCornerShape(42.dp)).background(Blue), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Cloud, null, tint = Color.White, modifier = Modifier.size(76.dp))
+        Spacer(Modifier.height(18.dp))
+        Box(
+            Modifier.size(132.dp).clip(RoundedCornerShape(34.dp)).background(Blue),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.Cloud, null, tint = Color.White, modifier = Modifier.size(62.dp))
         }
-        Spacer(Modifier.height(42.dp))
-        Text("Connect Telegram", fontSize = 29.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(22.dp))
+        Text("Connect Telegram", fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Sign in to your own Telegram account. Telefy Cloud uses your Saved Messages as private cloud storage — your files stay in your account.",
+            color = Muted, fontSize = 16.sp, lineHeight = 23.sp
+        )
         Spacer(Modifier.height(24.dp))
-        Text("Sign in to your own Telegram account. Telefy Cloud uses your Saved Messages as private cloud storage — your files stay in your account.", color = Muted, fontSize = 18.sp, lineHeight = 27.sp)
-        Spacer(Modifier.height(58.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(124.dp).height(92.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFFEAE9E6)), contentAlignment = Alignment.Center) {
-                Text("🇧🇩  +880 ▾", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Box(
+                Modifier.width(112.dp).height(72.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFFEAE9E6)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("🇧🇩  +880 ▾", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Phone number", fontSize = 14.sp, color = Ink)
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(24.dp)).background(Canvas).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                    if (phone.isEmpty()) Text("1712 345678", color = Muted, fontSize = 19.sp)
-                    BasicTextField(value = phone, onValueChange = onPhoneChange, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 19.sp, color = Ink), cursorBrush = SolidColor(Ink), modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(22.dp))
+                        .background(Canvas).padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (phone.isEmpty()) Text("1712 345678", color = Muted, fontSize = 17.sp)
+                    BasicTextField(
+                        value = phone,
+                        onValueChange = onPhoneChange,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, color = Ink),
+                        cursorBrush = SolidColor(Ink),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
-        Spacer(Modifier.height(22.dp))
-        Text("Type your number the normal way — no need to add +880. Telegram will send you a login code.", color = Muted, fontSize = 14.sp, lineHeight = 21.sp)
-        Spacer(Modifier.height(38.dp))
-        Button(onClick = { }, enabled = phone.filter(Char::isDigit).length >= 7, modifier = Modifier.fillMaxWidth().height(76.dp), shape = RoundedCornerShape(26.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD8D7D4), disabledContainerColor = Color(0xFFD8D7D4))) {
-            Text("Send code", color = Color(0xFF8B8A88), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Type your number the normal way — no need to add +880. Telegram will send you a login code.",
+            color = Muted, fontSize = 13.sp, lineHeight = 19.sp
+        )
+        Spacer(Modifier.height(18.dp))
+        Button(
+            onClick = { },
+            enabled = phone.filter(Char::isDigit).length >= 7,
+            modifier = Modifier.fillMaxWidth().height(60.dp),
+            shape = RoundedCornerShape(22.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFFD8D7D4),
+                disabledContainerColor = Color(0xFFD8D7D4)
+            )
+        ) {
+            Text("Send code", color = Color(0xFF777673), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
