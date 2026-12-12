@@ -8,12 +8,13 @@ An Android cloud-file-manager project inspired by the supplied Telefy Cloud UI r
 - [x] Screenshot-inspired onboarding and Telegram connect UI
 - [x] Five-item floating bottom navigation
 - [x] GitHub Actions debug APK build workflow
-- [ ] Real Android file access and SAF browsing
+- [x] Android Storage Access Framework folder picker with persisted folder permission
+- [x] Local folder listing, nested folder navigation, refresh and open-file action
 - [ ] Telegram MTProto/TDLib account authentication
 - [ ] Saved Messages cloud upload/download and folder index
 - [ ] Backup, gallery, archive, search and cleaner features
 
-**Important:** The current commit is a UI/build scaffold. Telegram login, cloud storage, and backup are not yet implemented. The Send code button is intentionally not connected to a fake authentication flow.
+**Current status:** Local device folder browsing is implemented using Android's Storage Access Framework. The app only receives access to the folder the user explicitly selects; it does not request broad all-files permission. Telegram login, cloud storage, and backup are not yet implemented. The Send code button is intentionally not connected to a fake authentication flow.
 
 ## Build
 
