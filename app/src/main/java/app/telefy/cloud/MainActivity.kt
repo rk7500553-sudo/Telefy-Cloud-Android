@@ -1,8 +1,16 @@
 package app.telefy.cloud
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,12 +21,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.documentfile.provider.DocumentFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,16 +51,77 @@ private enum class Tab { Home, Files, Telegram, Search, More }
 
 @Composable
 private fun TelefyApp() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("telefy_storage", android.content.Context.MODE_PRIVATE) }
     var selected by remember { mutableStateOf(Tab.Home) }
     var phone by remember { mutableStateOf("") }
+    var rootUri by remember { mutableStateOf(prefs.getString("tree_uri", null)?.let(Uri::parse)) }
+    var documents by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
+    var storageError by remember { mutableStateOf<String?>(null) }
+
+    fun loadFolder(uri: Uri?) {
+        if (uri == null) {
+            documents = emptyList()
+            return
+        }
+        val folder = DocumentFile.fromTreeUri(context, uri)
+        if (folder == null || !folder.isDirectory) {
+            storageError = "The selected folder is no longer available. Please choose it again."
+            documents = emptyList()
+        } else {
+            documents = folder.listFiles().sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name?.lowercase().orEmpty() }))
+            storageError = null
+        }
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+                rootUri = uri
+                prefs.edit().putString("tree_uri", uri.toString()).apply()
+                loadFolder(uri)
+                selected = Tab.Files
+            } catch (e: SecurityException) {
+                storageError = "Folder access was not granted. Please select the folder again."
+            }
+        }
+    }
+
+    LaunchedEffect(rootUri) { loadFolder(rootUri) }
+
     MaterialTheme(colorScheme = lightColorScheme(background = Canvas, surface = Color.White, primary = Ink, onBackground = Ink, onSurface = Ink)) {
         Box(Modifier.fillMaxSize().background(Canvas)) {
             Column(Modifier.fillMaxSize()) {
                 when (selected) {
-                    Tab.Home -> AccessHomeScreen(onConnect = { selected = Tab.Telegram })
+                    Tab.Home -> AccessHomeScreen(
+                        hasFolder = rootUri != null,
+                        onChooseFolder = { folderPicker.launch(rootUri) },
+                        onConnect = { selected = Tab.Telegram },
+                        error = storageError
+                    )
+                    Tab.Files -> LocalFilesScreen(
+                        documents = documents,
+                        hasFolder = rootUri != null,
+                        error = storageError,
+                        onChooseFolder = { folderPicker.launch(rootUri) },
+                        onRefresh = { loadFolder(rootUri) },
+                        onOpen = { document ->
+                            try {
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(document.uri, context.contentResolver.getType(document.uri) ?: "*/*")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(intent)
+                            } catch (_: Exception) {
+                                storageError = "No app found to open this file."
+                            }
+                        }
+                    )
                     Tab.Telegram -> ConnectTelegramScreen(phone, { phone = it }, { selected = Tab.Home })
-                    Tab.Files -> PlaceholderScreen("Files", "Your files will appear here", Icons.Default.Folder)
-                    Tab.Search -> PlaceholderScreen("Search", "Find files in your cloud", Icons.Default.Search)
+                    Tab.Search -> PlaceholderScreen("Search", "Search in selected local folder", Icons.Default.Search)
                     Tab.More -> PlaceholderScreen("More", "Settings and preferences", Icons.Default.GridView)
                 }
             }
@@ -60,26 +131,116 @@ private fun TelefyApp() {
 }
 
 @Composable
-private fun AccessHomeScreen(onConnect: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(188.dp).clip(RoundedCornerShape(42.dp)).background(Color(0xFFE2EBFF)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.FolderOpen, null, tint = Color(0xFF3478E5), modifier = Modifier.size(76.dp))
+private fun AccessHomeScreen(
+    hasFolder: Boolean,
+    onChooseFolder: () -> Unit,
+    onConnect: () -> Unit,
+    error: String?
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp).padding(bottom = 126.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Spacer(Modifier.height(30.dp))
+        Box(Modifier.size(156.dp).clip(RoundedCornerShape(38.dp)).background(Color(0xFFE2EBFF)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.FolderOpen, null, tint = Color(0xFF3478E5), modifier = Modifier.size(68.dp))
         }
-        Spacer(Modifier.height(58.dp))
-        Text("Access your files", fontSize = 29.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(24.dp))
-        Text("To browse and manage files, Telefy Cloud needs permission to access storage on this device.", color = Muted, fontSize = 18.sp, lineHeight = 27.sp)
-        Spacer(Modifier.height(56.dp))
-        Button(onClick = onConnect, modifier = Modifier.fillMaxWidth().height(78.dp), shape = RoundedCornerShape(28.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) {
-            Text("Grant access", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(34.dp))
+        Text(if (hasFolder) "Your files are ready" else "Access your files", fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        Text(
+            if (hasFolder) "A folder on this device is connected. Open Files to browse its contents or choose another folder."
+            else "Choose a folder to browse and manage files on this device. Android will ask you to grant access to that folder.",
+            color = Muted, fontSize = 16.sp, lineHeight = 24.sp
+        )
+        if (error != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(error, color = Color(0xFFB3261E), fontSize = 14.sp)
         }
-        Spacer(Modifier.height(20.dp))
-        OutlinedButton(onClick = onConnect, modifier = Modifier.fillMaxWidth().height(78.dp), shape = RoundedCornerShape(26.dp)) {
-            Text("Allow all files access", fontSize = 19.sp, color = Ink, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(30.dp))
+        Button(onClick = onChooseFolder, modifier = Modifier.fillMaxWidth().height(64.dp), shape = RoundedCornerShape(24.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) {
+            Text(if (hasFolder) "Change folder" else "Choose folder", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         }
-        Spacer(Modifier.height(24.dp))
-        Text("Full file access lets Telefy Cloud manage folders, not just photos, video and audio.", color = Muted, fontSize = 15.sp, lineHeight = 22.sp)
+        Spacer(Modifier.height(14.dp))
+        OutlinedButton(onClick = onConnect, modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(22.dp)) {
+            Icon(Icons.Default.Send, null, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Connect Telegram", fontSize = 17.sp, color = Ink)
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Telefy Cloud only accesses the folder you select. You can change or revoke this access in Android settings.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
     }
+}
+
+@Composable
+private fun LocalFilesScreen(
+    documents: List<DocumentFile>,
+    hasFolder: Boolean,
+    error: String?,
+    onChooseFolder: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpen: (DocumentFile) -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 124.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Files", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text(if (hasFolder) "${documents.size} items in selected folder" else "No folder selected", color = Muted, fontSize = 14.sp)
+            }
+            IconButton(onClick = onRefresh, enabled = hasFolder) { Icon(Icons.Default.Refresh, "Refresh") }
+            IconButton(onClick = onChooseFolder) { Icon(Icons.Default.CreateNewFolder, "Choose folder") }
+        }
+        if (error != null) {
+            Text(error, color = Color(0xFFB3261E), fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp))
+        }
+        if (!hasFolder) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.FolderOpen, null, tint = Muted, modifier = Modifier.size(54.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Text("Choose a folder to get started", color = Muted)
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = onChooseFolder) { Text("Choose folder") }
+                }
+            }
+        } else if (documents.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("This folder is empty", color = Muted)
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(documents, key = { it.uri.toString() }) { doc ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
+                            .clickable(enabled = !doc.isDirectory) { onOpen(doc) }.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            if (doc.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
+                            null, tint = if (doc.isDirectory) Blue else Muted, modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(doc.name ?: "Unnamed file", fontWeight = FontWeight.Medium, maxLines = 1)
+                            Text(if (doc.isDirectory) "Folder" else formatFileSize(doc.length()), color = Muted, fontSize = 12.sp)
+                        }
+                        if (!doc.isDirectory) Icon(Icons.Default.OpenInNew, null, tint = Muted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatFileSize(bytes: Long): String {
+    if (bytes < 0) return "Unknown size"
+    if (bytes < 1024) return "$bytes B"
+    if (bytes < 1024 * 1024) return String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+    if (bytes < 1024L * 1024L * 1024L) return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    return String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
 }
 
 @Composable
