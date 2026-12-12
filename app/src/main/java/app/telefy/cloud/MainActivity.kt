@@ -442,14 +442,90 @@ private fun ConnectTelegramScreen(
         Spacer(Modifier.height(10.dp))
         Text("Use your country code and phone number. Telegram will send a login code when the official MTProto login engine is connected.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
         Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = { },
-            enabled = false,
-            modifier = Modifier.fillMaxWidth().height(58.dp),
-            shape = RoundedCornerShape(20.dp),
-            colors = ButtonDefaults.buttonColors(disabledContainerColor = Color(0xFFD8D7D4))
-        ) {
-            Text("Send code · Authentication not connected yet", color = Color(0xFF777673), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        when (authState.stage) {
+            TelegramAuthUiState.Stage.WAITING_FOR_CODE,
+            TelegramAuthUiState.Stage.CHECKING_CODE -> {
+                OutlinedTextField(
+                    value = loginCode,
+                    onValueChange = onLoginCodeChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Telegram login code") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(18.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = onSubmitCode,
+                    enabled = loginCode.isNotBlank() && authState.stage == TelegramAuthUiState.Stage.WAITING_FOR_CODE,
+                    modifier = Modifier.fillMaxWidth().height(58.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Ink)
+                ) {
+                    Text(if (authState.stage == TelegramAuthUiState.Stage.CHECKING_CODE) "Verifying…" else "Verify code", color = Color.White, fontSize = 16.sp)
+                }
+            }
+            TelegramAuthUiState.Stage.WAITING_FOR_PASSWORD,
+            TelegramAuthUiState.Stage.CHECKING_PASSWORD -> {
+                OutlinedTextField(
+                    value = twoStepPassword,
+                    onValueChange = onTwoStepPasswordChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Two-Step Verification password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    shape = RoundedCornerShape(18.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = onSubmitPassword,
+                    enabled = twoStepPassword.isNotBlank() && authState.stage == TelegramAuthUiState.Stage.WAITING_FOR_PASSWORD,
+                    modifier = Modifier.fillMaxWidth().height(58.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Ink)
+                ) {
+                    Text(if (authState.stage == TelegramAuthUiState.Stage.CHECKING_PASSWORD) "Verifying…" else "Verify password", color = Color.White, fontSize = 16.sp)
+                }
+            }
+            TelegramAuthUiState.Stage.AUTHORIZED -> {
+                Text("Connected: " + authState.displayName.ifBlank { "Telegram account" }, color = Color(0xFF267A45), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(18.dp)) {
+                    Text("Disconnect Telegram", color = Ink)
+                }
+            }
+            else -> {
+                Button(
+                    onClick = onStartLogin,
+                    enabled = authState.stage != TelegramAuthUiState.Stage.CONNECTING &&
+                        authState.stage != TelegramAuthUiState.Stage.SENDING_CODE &&
+                        apiId.toLongOrNull() != null &&
+                        apiHash.matches(Regex("^[a-fA-F0-9]{32}$")) &&
+                        phone.filter(Char::isDigit).length >= 7 &&
+                        countryCode.filter(Char::isDigit).isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().height(58.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Ink)
+                ) {
+                    val buttonText = when (authState.stage) {
+                        TelegramAuthUiState.Stage.CONNECTING -> "Connecting…"
+                        TelegramAuthUiState.Stage.SENDING_CODE -> "Sending code…"
+                        else -> "Send Telegram login code"
+                    }
+                    Text(buttonText, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        if (authState.message.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                authState.message,
+                color = if (authState.stage == TelegramAuthUiState.Stage.ERROR) Color(0xFFB3261E)
+                    else if (authState.stage == TelegramAuthUiState.Stage.AUTHORIZED) Color(0xFF267A45) else Muted,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
         }
     }
 }
