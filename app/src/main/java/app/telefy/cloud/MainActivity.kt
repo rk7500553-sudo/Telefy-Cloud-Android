@@ -120,7 +120,7 @@ private fun TelefyApp() {
                         },
                         error = storageError,
                         onChooseFolder = { folderPicker.launch(rootUri) },
-                        onRefresh = { loadFolder(rootUri) },
+                        onRefresh = { loadFolder(folderStack.lastOrNull()) },
                         onOpen = { document ->
                             if (document.isDirectory) {
                                 folderStack = folderStack + document.uri
@@ -193,6 +193,9 @@ private fun AccessHomeScreen(
 private fun LocalFilesScreen(
     documents: List<DocumentFile>,
     hasFolder: Boolean,
+    currentFolderName: String,
+    isAtRoot: Boolean,
+    onBack: () -> Unit,
     error: String?,
     onChooseFolder: () -> Unit,
     onRefresh: () -> Unit,
@@ -202,9 +205,10 @@ private fun LocalFilesScreen(
         Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 124.dp)
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (hasFolder && !isAtRoot) IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to parent folder") }
             Column(Modifier.weight(1f)) {
                 Text("Files", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                Text(if (hasFolder) "${documents.size} items in selected folder" else "No folder selected", color = Muted, fontSize = 14.sp)
+                Text(if (hasFolder) "$currentFolderName · ${documents.size} items" else "No folder selected", color = Muted, fontSize = 14.sp, maxLines = 1)
             }
             IconButton(onClick = onRefresh, enabled = hasFolder) { Icon(Icons.Default.Refresh, "Refresh") }
             IconButton(onClick = onChooseFolder) { Icon(Icons.Default.CreateNewFolder, "Choose folder") }
