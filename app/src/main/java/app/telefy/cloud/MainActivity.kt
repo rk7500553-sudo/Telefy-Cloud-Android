@@ -331,7 +331,16 @@ private fun ConnectTelegramScreen(
     onPhoneChange: (String) -> Unit,
     credentialsSaved: Boolean,
     credentialMessage: String?,
+    authState: TelegramAuthUiState,
+    loginCode: String,
+    onLoginCodeChange: (String) -> Unit,
+    twoStepPassword: String,
+    onTwoStepPasswordChange: (String) -> Unit,
     onSaveCredentials: () -> Unit,
+    onStartLogin: () -> Unit,
+    onSubmitCode: () -> Unit,
+    onSubmitPassword: () -> Unit,
+    onLogout: () -> Unit,
     onBack: () -> Unit
 ) {
     var showApiHash by remember { mutableStateOf(false) }
