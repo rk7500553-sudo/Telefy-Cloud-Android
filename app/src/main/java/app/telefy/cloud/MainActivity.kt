@@ -159,6 +159,11 @@ private fun TelefyApp() {
                         onPhoneChange = { phone = it.filter(Char::isDigit).take(15) },
                         credentialsSaved = credentialsSaved,
                         credentialMessage = credentialMessage,
+                        authState = telegramAuthState.value,
+                        loginCode = loginCode,
+                        onLoginCodeChange = { loginCode = it.filter(Char::isDigit).take(10) },
+                        twoStepPassword = twoStepPassword,
+                        onTwoStepPasswordChange = { twoStepPassword = it },
                         onSaveCredentials = {
                             try {
                                 credentialStore.save(apiId.trim(), apiHash.trim())
@@ -167,6 +172,24 @@ private fun TelefyApp() {
                             } catch (e: Exception) {
                                 credentialMessage = e.message ?: "Could not save API credentials."
                             }
+                        },
+                        onStartLogin = {
+                            try {
+                                credentialStore.save(apiId.trim(), apiHash.trim())
+                                credentialsSaved = true
+                                credentialMessage = null
+                                val fullPhone = "+" + countryCode.filter(Char::isDigit) + phone.filter(Char::isDigit)
+                                telegramManager.startLogin(apiId.trim(), apiHash.trim(), fullPhone)
+                            } catch (e: Exception) {
+                                credentialMessage = e.message ?: "Check your API credentials."
+                            }
+                        },
+                        onSubmitCode = { telegramManager.submitCode(loginCode) },
+                        onSubmitPassword = { telegramManager.submitPassword(twoStepPassword) },
+                        onLogout = {
+                            telegramManager.logout()
+                            loginCode = ""
+                            twoStepPassword = ""
                         },
                         onBack = { selected = Tab.Home }
                     )
