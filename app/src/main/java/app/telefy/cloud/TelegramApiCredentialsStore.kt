@@ -9,6 +9,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import java.security.SecureRandom
 
 /**
  * Stores the Telegram API hash encrypted with an Android Keystore AES-GCM key.
@@ -35,6 +36,18 @@ class TelegramApiCredentialsStore(context: Context) {
     }
 
     fun hasCredentials(): Boolean = apiId().isNotBlank() && apiHash().isNotBlank()
+
+    fun databaseEncryptionKey(): ByteArray {
+        val stored = prefs.getString("tdlib_db_key_enc", null)
+        if (stored != null) {
+            val decoded = try { Base64.decode(decrypt(stored), Base64.NO_WRAP) } catch (_: Exception) { byteArrayOf() }
+            if (decoded.size == 32) return decoded
+        }
+        val raw = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val encoded = Base64.encodeToString(raw, Base64.NO_WRAP)
+        prefs.edit().putString("tdlib_db_key_enc", encrypt(encoded)).apply()
+        return raw
+    }
 
     fun clear() {
         prefs.edit().clear().apply()
