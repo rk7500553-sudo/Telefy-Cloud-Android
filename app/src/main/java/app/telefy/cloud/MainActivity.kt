@@ -1,0 +1,159 @@
+package app.telefy.cloud
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Canvas = Color(0xFFF4F3F0)
+private val Blue = Color(0xFF4385F5)
+private val Muted = Color(0xFF8D8D8B)
+private val Ink = Color(0xFF080808)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { TelefyApp() }
+    }
+}
+
+private enum class Tab { Home, Files, Telegram, Search, More }
+
+@Composable
+private fun TelefyApp() {
+    var selected by remember { mutableStateOf(Tab.Home) }
+    var phone by remember { mutableStateOf("") }
+    MaterialTheme(colorScheme = lightColorScheme(background = Canvas, surface = Color.White, primary = Ink, onBackground = Ink, onSurface = Ink)) {
+        Box(Modifier.fillMaxSize().background(Canvas)) {
+            Column(Modifier.fillMaxSize()) {
+                when (selected) {
+                    Tab.Home -> AccessHomeScreen(onConnect = { selected = Tab.Telegram })
+                    Tab.Telegram -> ConnectTelegramScreen(phone, { phone = it }, { selected = Tab.Home })
+                    Tab.Files -> PlaceholderScreen("Files", "Your files will appear here", Icons.Default.Folder)
+                    Tab.Search -> PlaceholderScreen("Search", "Find files in your cloud", Icons.Default.Search)
+                    Tab.More -> PlaceholderScreen("More", "Settings and preferences", Icons.Default.GridView)
+                }
+            }
+            BottomPillBar(selected, { selected = it }, Modifier.align(Alignment.BottomCenter).padding(start = 26.dp, end = 26.dp, bottom = 24.dp))
+        }
+    }
+}
+
+@Composable
+private fun AccessHomeScreen(onConnect: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Box(Modifier.size(188.dp).clip(RoundedCornerShape(42.dp)).background(Color(0xFFE2EBFF)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.FolderOpen, null, tint = Color(0xFF3478E5), modifier = Modifier.size(76.dp))
+        }
+        Spacer(Modifier.height(58.dp))
+        Text("Access your files", fontSize = 29.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(24.dp))
+        Text("To browse and manage files, Telefy Cloud needs permission to access storage on this device.", color = Muted, fontSize = 18.sp, lineHeight = 27.sp)
+        Spacer(Modifier.height(56.dp))
+        Button(onClick = onConnect, modifier = Modifier.fillMaxWidth().height(78.dp), shape = RoundedCornerShape(28.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) {
+            Text("Grant access", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(20.dp))
+        OutlinedButton(onClick = onConnect, modifier = Modifier.fillMaxWidth().height(78.dp), shape = RoundedCornerShape(26.dp)) {
+            Text("Allow all files access", fontSize = 19.sp, color = Ink, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("Full file access lets Telefy Cloud manage folders, not just photos, video and audio.", color = Muted, fontSize = 15.sp, lineHeight = 22.sp)
+    }
+}
+
+@Composable
+private fun ConnectTelegramScreen(phone: String, onPhoneChange: (String) -> Unit, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", modifier = Modifier.size(30.dp)) }
+        }
+        Spacer(Modifier.height(54.dp))
+        Box(Modifier.size(172.dp).clip(RoundedCornerShape(42.dp)).background(Blue), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Cloud, null, tint = Color.White, modifier = Modifier.size(76.dp))
+        }
+        Spacer(Modifier.height(42.dp))
+        Text("Connect Telegram", fontSize = 29.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(24.dp))
+        Text("Sign in to your own Telegram account. Telefy Cloud uses your Saved Messages as private cloud storage — your files stay in your account.", color = Muted, fontSize = 18.sp, lineHeight = 27.sp)
+        Spacer(Modifier.height(58.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(124.dp).height(92.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFFEAE9E6)), contentAlignment = Alignment.Center) {
+                Text("🇧🇩  +880 ▾", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Phone number", fontSize = 14.sp, color = Ink)
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(24.dp)).background(Canvas).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                    if (phone.isEmpty()) Text("1712 345678", color = Muted, fontSize = 19.sp)
+                    BasicTextField(value = phone, onValueChange = onPhoneChange, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 19.sp, color = Ink), cursorBrush = SolidColor(Ink), modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("Type your number the normal way — no need to add +880. Telegram will send you a login code.", color = Muted, fontSize = 14.sp, lineHeight = 21.sp)
+        Spacer(Modifier.height(38.dp))
+        Button(onClick = { }, enabled = phone.filter(Char::isDigit).length >= 7, modifier = Modifier.fillMaxWidth().height(76.dp), shape = RoundedCornerShape(26.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD8D7D4), disabledContainerColor = Color(0xFFD8D7D4))) {
+            Text("Send code", color = Color(0xFF8B8A88), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun PlaceholderScreen(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(icon, null, tint = Blue, modifier = Modifier.size(76.dp))
+        Spacer(Modifier.height(24.dp))
+        Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Text(subtitle, color = Muted, fontSize = 17.sp)
+    }
+}
+
+@Composable
+private fun BottomPillBar(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().height(94.dp).clip(CircleShape).background(Color.White).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        NavItem(Tab.Home, selected, Icons.Default.Home, onSelect, showLabel = selected == Tab.Home)
+        NavItem(Tab.Files, selected, Icons.Default.Folder, onSelect)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            IconButton(onClick = { onSelect(Tab.Telegram) }, modifier = Modifier.size(74.dp).clip(CircleShape).background(if (selected == Tab.Telegram) Ink else Color.Transparent)) {
+                Icon(Icons.Default.Send, "Telegram", tint = if (selected == Tab.Telegram) Color.White else Color(0xFF2456A5), modifier = Modifier.size(30.dp))
+            }
+        }
+        NavItem(Tab.Search, selected, Icons.Default.Search, onSelect)
+        NavItem(Tab.More, selected, Icons.Default.GridView, onSelect)
+    }
+}
+
+@Composable
+private fun NavItem(tab: Tab, selected: Tab, icon: androidx.compose.ui.graphics.vector.ImageVector, onSelect: (Tab) -> Unit, showLabel: Boolean = false) {
+    val active = tab == selected
+    Surface(onClick = { onSelect(tab) }, shape = CircleShape, color = if (active) Ink else Color.Transparent) {
+        Row(Modifier.padding(horizontal = if (active) 18.dp else 12.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, tab.name, tint = if (active) Color.White else Muted, modifier = Modifier.size(25.dp))
+            if (active && showLabel) {
+                Spacer(Modifier.width(9.dp))
+                Text(tab.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            }
+        }
+    }
+}
