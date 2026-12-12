@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -55,6 +57,12 @@ private fun TelefyApp() {
     val prefs = remember { context.getSharedPreferences("telefy_storage", android.content.Context.MODE_PRIVATE) }
     var selected by remember { mutableStateOf(Tab.Home) }
     var phone by remember { mutableStateOf("") }
+    val credentialStore = remember { TelegramApiCredentialsStore(context) }
+    var apiId by remember { mutableStateOf(credentialStore.apiId()) }
+    var apiHash by remember { mutableStateOf(credentialStore.apiHash()) }
+    var countryCode by remember { mutableStateOf("+880") }
+    var credentialMessage by remember { mutableStateOf<String?>(null) }
+    var credentialsSaved by remember { mutableStateOf(credentialStore.hasCredentials()) }
     var rootUri by remember { mutableStateOf(prefs.getString("tree_uri", null)?.let(Uri::parse)) }
     var documents by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
     var folderStack by remember { mutableStateOf<List<Uri>>(emptyList()) }
@@ -136,7 +144,28 @@ private fun TelefyApp() {
                             }
                         }
                     )
-                    Tab.Telegram -> ConnectTelegramScreen(phone, { phone = it }, { selected = Tab.Home })
+                    Tab.Telegram -> ConnectTelegramScreen(
+                        apiId = apiId,
+                        onApiIdChange = { apiId = it.filter(Char::isDigit).take(12); credentialMessage = null },
+                        apiHash = apiHash,
+                        onApiHashChange = { apiHash = it.filter { ch -> ch.isLetterOrDigit() }.take(32); credentialMessage = null },
+                        countryCode = countryCode,
+                        onCountryCodeChange = { countryCode = it.filter { ch -> ch.isDigit() || ch == '+' }.take(5) },
+                        phone = phone,
+                        onPhoneChange = { phone = it.filter(Char::isDigit).take(15) },
+                        credentialsSaved = credentialsSaved,
+                        credentialMessage = credentialMessage,
+                        onSaveCredentials = {
+                            try {
+                                credentialStore.save(apiId.trim(), apiHash.trim())
+                                credentialsSaved = true
+                                credentialMessage = "API credentials saved securely on this device."
+                            } catch (e: Exception) {
+                                credentialMessage = e.message ?: "Could not save API credentials."
+                            }
+                        },
+                        onBack = { selected = Tab.Home }
+                    )
                     Tab.Search -> PlaceholderScreen("Search", "Search in selected local folder", Icons.Default.Search)
                     Tab.More -> PlaceholderScreen("More", "Settings and preferences", Icons.Default.GridView)
                 }
@@ -264,8 +293,21 @@ private fun formatFileSize(bytes: Long): String {
 }
 
 @Composable
-private fun ConnectTelegramScreen(phone: String, onPhoneChange: (String) -> Unit, onBack: () -> Unit) {
-    // Compact, scroll-safe layout: keeps the complete form above the floating bottom bar.
+private fun ConnectTelegramScreen(
+    apiId: String,
+    onApiIdChange: (String) -> Unit,
+    apiHash: String,
+    onApiHashChange: (String) -> Unit,
+    countryCode: String,
+    onCountryCodeChange: (String) -> Unit,
+    phone: String,
+    onPhoneChange: (String) -> Unit,
+    credentialsSaved: Boolean,
+    credentialMessage: String?,
+    onSaveCredentials: () -> Unit,
+    onBack: () -> Unit
+) {
+    var showApiHash by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -277,69 +319,102 @@ private fun ConnectTelegramScreen(phone: String, onPhoneChange: (String) -> Unit
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", modifier = Modifier.size(28.dp)) }
         }
-        Spacer(Modifier.height(18.dp))
-        Box(
-            Modifier.size(132.dp).clip(RoundedCornerShape(34.dp)).background(Blue),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.Cloud, null, tint = Color.White, modifier = Modifier.size(62.dp))
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.size(112.dp).clip(RoundedCornerShape(30.dp)).background(Blue), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Cloud, null, tint = Color.White, modifier = Modifier.size(54.dp))
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
         Text("Connect Telegram", fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
-            "Sign in to your own Telegram account. Telefy Cloud uses your Saved Messages as private cloud storage — your files stay in your account.",
-            color = Muted, fontSize = 16.sp, lineHeight = 23.sp
+            "Connect your own Telegram account. Your files stay in your Telegram Saved Messages.",
+            color = Muted, fontSize = 15.sp, lineHeight = 22.sp
         )
-        Spacer(Modifier.height(24.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.width(112.dp).height(72.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFFEAE9E6)),
-                contentAlignment = Alignment.Center
+        Spacer(Modifier.height(22.dp))
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Telegram API credentials", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("Enter your app API ID and API Hash from my.telegram.org. These are app credentials, not your Telegram password.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            OutlinedTextField(
+                value = apiId,
+                onValueChange = onApiIdChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("API ID") },
+                placeholder = { Text("Example: 12345678") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(18.dp)
+            )
+            OutlinedTextField(
+                value = apiHash,
+                onValueChange = onApiHashChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("API Hash") },
+                placeholder = { Text("32-character API Hash") },
+                visualTransformation = if (showApiHash) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showApiHash = !showApiHash }) {
+                        Icon(if (showApiHash) Icons.Default.VisibilityOff else Icons.Default.Visibility, "Show or hide API Hash")
+                    }
+                },
+                shape = RoundedCornerShape(18.dp)
+            )
+            Button(
+                onClick = onSaveCredentials,
+                enabled = apiId.toLongOrNull() != null && apiHash.matches(Regex("^[a-fA-F0-9]{32}$")),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Ink)
             ) {
-                Text("🇧🇩  +880 ▾", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Default.Lock, null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (credentialsSaved) "Update API credentials" else "Save API credentials")
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Phone number", fontSize = 14.sp, color = Ink)
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(22.dp))
-                        .background(Canvas).padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (phone.isEmpty()) Text("1712 345678", color = Muted, fontSize = 17.sp)
-                    BasicTextField(
-                        value = phone,
-                        onValueChange = onPhoneChange,
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, color = Ink),
-                        cursorBrush = SolidColor(Ink),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+            if (credentialMessage != null) {
+                Text(credentialMessage, color = if (credentialsSaved && credentialMessage.contains("saved", true)) Color(0xFF267A45) else Color(0xFFB3261E), fontSize = 13.sp)
             }
+            Text("API Hash is encrypted with Android Keystore on this device. Do not share it or commit it to GitHub.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Type your number the normal way — no need to add +880. Telegram will send you a login code.",
-            color = Muted, fontSize = 13.sp, lineHeight = 19.sp
-        )
+        Spacer(Modifier.height(24.dp))
+        Divider(color = Color(0xFFDDDCDA))
         Spacer(Modifier.height(18.dp))
+        Text("Your Telegram account", modifier = Modifier.fillMaxWidth(), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = countryCode,
+                onValueChange = onCountryCodeChange,
+                modifier = Modifier.width(112.dp),
+                singleLine = true,
+                label = { Text("Code") },
+                placeholder = { Text("+880") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                shape = RoundedCornerShape(18.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            OutlinedTextField(
+                value = phone,
+                onValueChange = onPhoneChange,
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                label = { Text("Phone number") },
+                placeholder = { Text("1712 345678") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                shape = RoundedCornerShape(18.dp)
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Use your country code and phone number. Telegram will send a login code when the official MTProto login engine is connected.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        Spacer(Modifier.height(16.dp))
         Button(
             onClick = { },
-            enabled = phone.filter(Char::isDigit).length >= 7,
-            modifier = Modifier.fillMaxWidth().height(60.dp),
-            shape = RoundedCornerShape(22.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFFD8D7D4),
-                disabledContainerColor = Color(0xFFD8D7D4)
-            )
+            enabled = false,
+            modifier = Modifier.fillMaxWidth().height(58.dp),
+            shape = RoundedCornerShape(20.dp),
+            colors = ButtonDefaults.buttonColors(disabledContainerColor = Color(0xFFD8D7D4))
         ) {
-            Text("Send code", color = Color(0xFF777673), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("Send code · Authentication not connected yet", color = Color(0xFF777673), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
