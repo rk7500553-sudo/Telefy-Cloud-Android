@@ -439,7 +439,6 @@ class TelegramClientManager(
                 val document = TdApi.InputDocument(TdApi.InputFileLocal(localPath), null, false)
                 val input = TdApi.InputMessageDocument(document, TdApi.FormattedText(fileName, emptyArray()))
                 telegramClient.send(TdApi.SendMessage(chatId, null, null, null, null, input)) { result ->
-                    File(localPath).delete()
                     if (result is TdApi.Error) failed++ else uploaded++
                     sendNext()
                 }
