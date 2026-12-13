@@ -103,19 +103,27 @@ private fun TelefyApp() {
                         val expectedSize = metadata.second
                         val localCopy = withContext(Dispatchers.IO) {
                             // Keep the byte-for-byte source in app files until TDLib confirms upload completion.
-                            val uploadDir = File(context.filesDir, "cloud_uploads").apply { mkdirs() }
-                            val safeSuffix = name.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(48)
-                            val destination = File.createTempFile("tfy_", "_$safeSuffix", uploadDir)
+                            val uploadRoot = File(context.filesDir, "cloud_uploads").apply { mkdirs() }
+                            // TDLib derives the Telegram document filename from the local source path.
+                            // Give each upload a private directory so the actual basename remains unchanged,
+                            // including spaces, Unicode characters, and the original extension.
+                            val originalName = name.substringAfterLast('/').substringAfterLast('\\')
+                                .takeIf { it.isNotBlank() && it != "." && it != ".." }
+                                ?: "upload_${System.currentTimeMillis()}"
+                            val uploadDir = File(uploadRoot, java.util.UUID.randomUUID().toString())
+                            if (!uploadDir.mkdirs()) throw IllegalStateException("Could not prepare upload for $originalName.")
+                            val destination = File(uploadDir, originalName)
                             try {
                                 val copiedBytes = context.contentResolver.openInputStream(uri)?.use { input ->
                                     destination.outputStream().use { output -> input.copyTo(output) }
-                                } ?: throw IllegalStateException("Could not read $name.")
+                                } ?: throw IllegalStateException("Could not read $originalName.")
                                 if (expectedSize >= 0L && copiedBytes != expectedSize) {
-                                    throw IllegalStateException("File size changed while preparing $name. Please select it again.")
+                                    throw IllegalStateException("File size changed while preparing $originalName. Please select it again.")
                                 }
                                 destination
                             } catch (error: Exception) {
                                 destination.delete()
+                                uploadDir.delete()
                                 throw error
                             }
                         }
