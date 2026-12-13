@@ -36,3 +36,21 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
 }
+
+
+// Decode the supplied Telefy Cloud artwork into Android launcher resources before resource processing.
+val decodeLauncherIcon by tasks.registering {
+    doLast {
+        val encoded = file("src/main/launcher/telefy_logo.webp.b64")
+        if (!encoded.isFile) throw GradleException("Missing launcher artwork: ${encoded.path}")
+        val imageBytes = java.util.Base64.getDecoder().decode(encoded.readText().trim())
+        listOf(
+            file("src/main/res/mipmap-nodpi/ic_launcher.webp"),
+            file("src/main/res/drawable-nodpi/ic_launcher_foreground.webp")
+        ).forEach { output ->
+            output.parentFile.mkdirs()
+            output.writeBytes(imageBytes)
+        }
+    }
+}
+tasks.named("preBuild").configure { dependsOn(decodeLauncherIcon) }
