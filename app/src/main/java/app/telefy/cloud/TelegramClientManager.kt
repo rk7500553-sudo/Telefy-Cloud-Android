@@ -98,8 +98,9 @@ class TelegramClientManager(
 
     private fun createTelegramClient(apiId: Int, apiHash: String): Client {
         return Client.create({ update ->
-            if (update is TdApi.UpdateAuthorizationState) {
-                handleAuthorizationState(update.authorizationState, apiId, apiHash)
+            when (update) {
+                is TdApi.UpdateAuthorizationState -> handleAuthorizationState(update.authorizationState, apiId, apiHash)
+                is TdApi.UpdateFile -> updateCloudFile(update.file)
             }
         }, null, null)
     }
