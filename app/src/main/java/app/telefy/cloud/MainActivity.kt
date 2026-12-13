@@ -712,7 +712,7 @@ private fun SavedMessagesScreen(
     var showCreateFolder by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     val activeFolder = state.folders.firstOrNull { it.chatId == state.activeFolderId }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 124.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 124.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (activeFolder != null) {
                 IconButton(onClick = onBackToSavedMessages) { Icon(Icons.Default.ArrowBack, "Back to Saved Messages") }
@@ -788,7 +788,7 @@ private fun SavedMessagesScreen(
             Spacer(Modifier.height(12.dp))
         }
         if (state.cloudFiles.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.Cloud, null, tint = Muted, modifier = Modifier.size(58.dp))
                     Spacer(Modifier.height(12.dp))
@@ -802,8 +802,8 @@ private fun SavedMessagesScreen(
                 }
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                items(state.cloudFiles, key = { it.messageId }) { file ->
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                state.cloudFiles.forEach { file ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Color.White).padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -835,14 +835,12 @@ private fun SavedMessagesScreen(
                     }
                 }
                 if (state.canLoadMore) {
-                    item(key = "load_older_messages") {
-                        OutlinedButton(
-                            onClick = onLoadMore,
-                            enabled = !state.cloudLoading,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                        ) {
-                            Text(if (state.cloudLoading) "Loading…" else "Load older messages")
-                        }
+                    OutlinedButton(
+                        onClick = onLoadMore,
+                        enabled = !state.cloudLoading,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    ) {
+                        Text(if (state.cloudLoading) "Loading…" else "Load older messages")
                     }
                 }
             }
