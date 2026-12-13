@@ -46,6 +46,9 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
     var status by remember { mutableStateOf<String?>(null) }
     var downloadsUri by remember { mutableStateOf<Uri?>(null) }
     var trashRefresh by remember { mutableIntStateOf(0) }
+    val settingsPrefs = remember { context.getSharedPreferences("telefy_tool_settings", Context.MODE_PRIVATE) }
+    var includeHiddenStorage by remember { mutableStateOf(settingsPrefs.getBoolean("include_hidden_storage", false)) }
+    var showFullPaths by remember { mutableStateOf(settingsPrefs.getBoolean("show_full_paths", true)) }
 
     fun scan(includeHidden: Boolean = true): List<ToolEntry> {
         val root = rootUri?.let { DocumentFile.fromTreeUri(context, it) } ?: return emptyList()
@@ -179,7 +182,7 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
                 busy = false
             }
             "Hidden files" -> { busy = true; entries = scan(true).filter { it.relativePath.split('/').any { part -> part.startsWith(".") } }; busy = false }
-            "Storage analyzer" -> { busy = true; entries = scan().sortedByDescending { it.file.length() }; busy = false }
+            "Storage analyzer" -> { busy = true; entries = scan(includeHiddenStorage).sortedByDescending { it.file.length() }; busy = false }
             "Downloads" -> if (downloadsUri == null) downloadsPicker.launch(null)
             "Compress" -> compressPicker.launch(arrayOf("*/*"))
             "Extract" -> extractPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
@@ -221,7 +224,7 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(entry.file.name ?: entry.relativePath, maxLines = 1, fontWeight = FontWeight.Medium)
-                                    Text("${formatToolSize(entry.file.length())} · ${entry.relativePath}", color = Color.Gray, fontSize = 12.sp, maxLines = 2)
+                                    Text(if (showFullPaths) "${formatToolSize(entry.file.length())} · ${entry.relativePath}" else formatToolSize(entry.file.length()), color = Color.Gray, fontSize = 12.sp, maxLines = 2)
                                 }
                                 IconButton(onClick = {
                                     try {
@@ -237,6 +240,74 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
                                     } catch (e: Exception) { status = "Could not move file: ${e.message}" }
                                 }) { Icon(Icons.Default.DeleteOutline, "Move to Recycle bin", tint = Color(0xFFB3261E)) }
                             }
+                        }
+                    }
+                }
+                "Storage analyzer" -> {
+                    if (rootUri == null) {
+                        Text("Choose a folder to analyze its storage.", color = Color.Gray)
+                        Button(onClick = onChooseFolder) { Text("Choose folder") }
+                    } else if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else {
+                        val totalBytes = entries.sumOf { it.file.length().coerceAtLeast(0L) }
+                        val categories = entries.groupBy {
+                            it.file.name?.substringAfterLast('.', "")?.takeIf { ext -> ext.isNotBlank() }?.uppercase() ?: "NO EXTENSION"
+                        }.mapValues { group -> group.value.sumOf { it.file.length().coerceAtLeast(0L) } }
+                            .toList().sortedByDescending { it.second }
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White).padding(18.dp)) {
+                            Text("Selected folder usage", color = Color.Gray, fontSize = 13.sp)
+                            Text(formatToolSize(totalBytes), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                            Text("${entries.size} files scanned", color = Color.Gray, fontSize = 13.sp)
+                            HorizontalDivider(Modifier.padding(vertical = 14.dp))
+                            Text("Space by file type", fontWeight = FontWeight.SemiBold)
+                            categories.take(12).forEach { (extension, bytes) ->
+                                Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(extension, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                                        Text(formatToolSize(bytes), color = Color.Gray, fontSize = 12.sp)
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { if (totalBytes > 0L) bytes.toFloat() / totalBytes.toFloat() else 0f },
+                                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
+                                    )
+                                }
+                            }
+                            if (categories.isEmpty()) Text("No files found.", color = Color.Gray)
+                        }
+                        Text("Largest files", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+                        entries.take(10).forEach { entry ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.InsertDriveFile, null, tint = Color(0xFF4385F5))
+                                Spacer(Modifier.width(10.dp))
+                                Text(entry.file.name ?: entry.relativePath, modifier = Modifier.weight(1f), maxLines = 1)
+                                Text(formatToolSize(entry.file.length()), color = Color.Gray, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                "Settings" -> {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White).padding(18.dp)) {
+                        Text("File management", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                        Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Include hidden files in storage analysis", fontWeight = FontWeight.Medium)
+                                Text("Include dot-files and hidden folders when calculating folder usage.", color = Color.Gray, fontSize = 12.sp)
+                            }
+                            Switch(checked = includeHiddenStorage, onCheckedChange = {
+                                includeHiddenStorage = it
+                                settingsPrefs.edit().putBoolean("include_hidden_storage", it).apply()
+                            })
+                        }
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Show full file paths", fontWeight = FontWeight.Medium)
+                                Text("Display the folder path under each scan result.", color = Color.Gray, fontSize = 12.sp)
+                            }
+                            Switch(checked = showFullPaths, onCheckedChange = {
+                                showFullPaths = it
+                                settingsPrefs.edit().putBoolean("show_full_paths", it).apply()
+                            })
                         }
                     }
                 }
