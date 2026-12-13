@@ -10,14 +10,14 @@ An Android cloud-file-manager project inspired by the supplied Telefy Cloud UI r
 - [x] GitHub Actions debug APK build workflow
 - [x] Android Storage Access Framework folder picker with persisted folder permission
 - [x] Local folder listing, nested folder navigation, refresh and open-file action
-- [x] Telegram API ID/API Hash configuration UI with local Android Keystore encryption
+- [x] App-wide Telegram API ID/API Hash configuration through GitHub Actions secrets (no per-user credential entry)
 - [x] Official TDLib Java/JNI Android integration in GitHub Actions
 - [x] Phone-number login request, OTP verification and 2-Step Verification password flow
 - [ ] Saved Messages browser and cloud file transfer
 - [ ] Saved Messages cloud upload/download and folder index
 - [ ] Backup, gallery, archive, search and cleaner features
 
-**Current status:** Local device folder browsing is implemented using Android's Storage Access Framework. The app only receives access to the folder the user explicitly selects; it does not request broad all-files permission. The Connect Telegram screen accepts API ID, API Hash, country calling code and phone number. The API Hash is encrypted locally using Android Keystore. The official Telegram TDLib Java/JNI engine is built from the pinned upstream TDLib source in GitHub Actions and packaged into the APK. The Connect Telegram screen is wired for phone-number login, OTP verification and 2-Step Verification. Saved Messages browsing, upload/download, email verification and new-account registration are still follow-up work. The APK build must complete successfully before the new authentication flow can be tested on a device.
+**Current status:** Local device folder browsing is implemented using Android's Storage Access Framework. The app only receives access to the folder the user explicitly selects; it does not request broad all-files permission. The Connect Telegram screen asks only for a country calling code and phone number; login code and optional Two-Step Verification password follow. The app-wide Telegram API ID and API Hash are supplied to GitHub Actions from repository secrets and are not requested from each user. The official Telegram TDLib Java/JNI engine is built from the pinned upstream TDLib source in GitHub Actions and packaged into the APK. The Connect Telegram screen is wired for phone-number login, OTP verification and 2-Step Verification. Saved Messages browsing, upload/download, email verification and new-account registration are still follow-up work. The APK build must complete successfully before the new authentication flow can be tested on a device.
 
 ## Build
 
@@ -47,4 +47,4 @@ Users can enter their own API ID and API Hash on the Connect Telegram screen. Ea
 
 ## Telegram TDLib integration
 
-Telefy Cloud builds the official [Telegram TDLib](https://github.com/tdlib/td) Android Java/JNI client from a pinned upstream revision during GitHub Actions. Native libraries are packaged for Android ABIs and are not checked into the repository. User API Hash and the TDLib database encryption key are encrypted locally using Android Keystore. Each user signs in with their own phone number and Telegram verification code. TDLib is distributed under the Boost Software License 1.0; see [licenses/TDLIB_BOOST_LICENSE_1_0.txt](licenses/TDLIB_BOOST_LICENSE_1_0.txt).
+Telefy Cloud builds the official [Telegram TDLib](https://github.com/tdlib/td) Android Java/JNI client from a pinned upstream revision during GitHub Actions. Native libraries are packaged for Android ABIs and are not checked into the repository. The TDLib database encryption key is encrypted locally using Android Keystore. The shared API ID and API Hash are injected at build time from GitHub Actions secrets. Each user signs in with their own phone number and Telegram verification code. TDLib is distributed under the Boost Software License 1.0; see [licenses/TDLIB_BOOST_LICENSE_1_0.txt](licenses/TDLIB_BOOST_LICENSE_1_0.txt).
