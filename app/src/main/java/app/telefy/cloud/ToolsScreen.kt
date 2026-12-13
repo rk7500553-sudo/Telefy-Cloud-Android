@@ -153,6 +153,7 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
     }
 
     val rows = listOf(
+        ToolRow("Storage analyzer", "See used space, file types and the largest files", Icons.Default.DonutLarge, "Storage analyzer"),
         ToolRow("Large files", "Files over 50 MB, biggest first", Icons.Default.InsertDriveFile, "Large files"),
         ToolRow("Duplicates", "Find identical copies taking extra space", Icons.Default.ContentCopy, "Duplicates"),
         ToolRow("Recycle bin", "Restore or permanently delete files removed here", Icons.Default.Delete, "Recycle bin"),
@@ -160,7 +161,8 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
         ToolRow("Hidden files", "Dot-files and hidden folders", Icons.Default.VisibilityOff, "Hidden files"),
         ToolRow("Compress", "Create ZIP archives from selected files", Icons.Default.Archive, "Compress"),
         ToolRow("Extract", "Unpack ZIP archives into a folder", Icons.Default.Unarchive, "Extract"),
-        ToolRow("Apps", "Installed apps, app info and APK sharing", Icons.Default.Android, "Apps")
+        ToolRow("Apps", "Installed apps, app info and APK sharing", Icons.Default.Android, "Apps"),
+        ToolRow("Settings", "Manage file visibility and deletion preferences", Icons.Default.Settings, "Settings")
     )
 
     fun openTool(action: String) {
@@ -177,19 +179,24 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
                 busy = false
             }
             "Hidden files" -> { busy = true; entries = scan(true).filter { it.relativePath.split('/').any { part -> part.startsWith(".") } }; busy = false }
+            "Storage analyzer" -> { busy = true; entries = scan().sortedByDescending { it.file.length() }; busy = false }
             "Downloads" -> if (downloadsUri == null) downloadsPicker.launch(null)
             "Compress" -> compressPicker.launch(arrayOf("*/*"))
             "Extract" -> extractPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
-            "Recycle bin", "Apps" -> Unit
+            "Recycle bin", "Apps", "Settings" -> Unit
         }
     }
 
     if (page == null) {
         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 124.dp)) {
-            Text("Clean up", fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 22.dp, bottom = 16.dp))
-            ToolCard(rows.take(3), ::openTool)
-            Text("Files", fontSize = 18.sp, color = Color(0xFF858581), modifier = Modifier.padding(top = 26.dp, bottom = 16.dp, start = 8.dp))
-            ToolCard(rows.drop(3), ::openTool)
+            Text("Storage", fontSize = 18.sp, color = Color(0xFF858581), modifier = Modifier.padding(top = 22.dp, bottom = 16.dp, start = 8.dp))
+            ToolCard(rows.take(1), ::openTool)
+            Text("Clean up", fontSize = 18.sp, color = Color(0xFF858581), modifier = Modifier.padding(top = 22.dp, bottom = 16.dp, start = 8.dp))
+            ToolCard(rows.drop(1).take(3), ::openTool)
+            Text("Files", fontSize = 18.sp, color = Color(0xFF858581), modifier = Modifier.padding(top = 22.dp, bottom = 16.dp, start = 8.dp))
+            ToolCard(rows.drop(4).take(5), ::openTool)
+            Text("Preferences", fontSize = 18.sp, color = Color(0xFF858581), modifier = Modifier.padding(top = 22.dp, bottom = 16.dp, start = 8.dp))
+            ToolCard(rows.takeLast(1), ::openTool)
             if (status != null) Text(status!!, color = Color(0xFF267A45), modifier = Modifier.padding(12.dp))
         }
     } else {
