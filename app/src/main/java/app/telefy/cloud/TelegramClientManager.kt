@@ -172,26 +172,57 @@ class TelegramClientManager(
     }
 
     fun refreshSavedMessages() {
-        if (savedMessagesChatId != 0L) loadSavedMessages(savedMessagesChatId)
+        val chatId = savedMessagesChatId
+        if (chatId != 0L) {
+            loadSavedMessages(chatId)
+        } else {
+            publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Reconnecting to Saved Messages…", cloudLoading = true))
+            client?.send(TdApi.GetMe()) { result ->
+                if (result is TdApi.User) openSavedMessages(result.id)
+                else if (result is TdApi.Error) publish(
+                    TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Could not identify your Telegram account: ${result.message}")
+                )
+            }
+        }
     }
 
     private fun openSavedMessages(userId: Long) {
-        client?.send(TdApi.GetChat(userId)) { result ->
+        // Ensure TDLib has a chat object for the account's self-chat (Saved Messages).
+        client?.send(TdApi.CreatePrivateChat(userId, true)) { result ->
             if (result is TdApi.Chat) {
                 savedMessagesChatId = result.id
                 loadSavedMessages(result.id)
             } else if (result is TdApi.Error) {
-                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Connected, but Saved Messages could not be opened: ${result.message}"))
+                // Fall back to the already-known self chat on older TDLib databases.
+                client?.send(TdApi.GetChat(userId)) { fallback ->
+                    if (fallback is TdApi.Chat) {
+                        savedMessagesChatId = fallback.id
+                        loadSavedMessages(fallback.id)
+                    } else {
+                        val reason = if (fallback is TdApi.Error) fallback.message else result.message
+                        publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Connected, but Saved Messages could not be opened: $reason"))
+                    }
+                }
             }
         }
     }
 
     private fun loadSavedMessages(chatId: Long) {
+        val activeClient = client
+        if (activeClient == null) {
+            publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Telegram is not connected. Reconnect and try again."))
+            return
+        }
         publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Loading Saved Messages…", cloudFiles = latestCloudFiles, cloudLoading = true))
-        client?.send(TdApi.GetChatHistory(chatId, 0L, 0, 100, false)) { result ->
+        activeClient.send(TdApi.GetChatHistory(chatId, 0L, 0, 100, false)) { result ->
             if (result is TdApi.Messages) {
-                latestCloudFiles = result.messages.mapNotNull { toCloudFile(it) }.sortedByDescending { it.messageId }
-                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Loaded ${latestCloudFiles.size} files.", cloudFiles = latestCloudFiles))
+                latestCloudFiles = result.messages.mapNotNull { toCloudFile(it) }.distinctBy { it.messageId }.sortedByDescending { it.messageId }
+                val status = if (latestCloudFiles.isEmpty()) {
+                    "Saved Messages opened, but no supported files were found in the latest 100 messages."
+                } else {
+                    "Loaded ${latestCloudFiles.size} files from Saved Messages."
+                }
+                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, status, cloudFiles = latestCloudFiles))
             } else if (result is TdApi.Error) {
                 publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Could not load Saved Messages: ${result.message}", cloudFiles = latestCloudFiles))
             }
