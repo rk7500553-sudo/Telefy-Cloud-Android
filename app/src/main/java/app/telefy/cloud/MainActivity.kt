@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.documentfile.provider.DocumentFile
+import java.io.File
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -65,8 +66,28 @@ private fun TelefyApp() {
     var credentialsSaved by remember { mutableStateOf(credentialStore.hasCredentials()) }
     val telegramAuthState = remember { mutableStateOf(TelegramAuthUiState()) }
     val telegramManager = remember { TelegramClientManager(context, credentialStore) { state -> telegramAuthState.value = state } }
+    LaunchedEffect(credentialsSaved, apiId, apiHash) {
+        if (credentialsSaved) telegramManager.initialize(apiId, apiHash)
+    }
     var loginCode by remember { mutableStateOf("") }
     var twoStepPassword by remember { mutableStateOf("") }
+    val cloudUploadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                } ?: "upload_${System.currentTimeMillis()}"
+                val uploadDir = File(context.cacheDir, "cloud_uploads").apply { mkdirs() }
+                val localCopy = File(uploadDir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    localCopy.outputStream().use { output -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Could not read selected file.")
+                telegramManager.uploadFile(localCopy.absolutePath, name)
+            } catch (error: Exception) {
+                telegramAuthState.value = telegramAuthState.value.copy(message = error.message ?: "Could not prepare file for upload.")
+            }
+        }
+    }
     var rootUri by remember { mutableStateOf(prefs.getString("tree_uri", null)?.let(Uri::parse)) }
     var documents by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
     var folderStack by remember { mutableStateOf<List<Uri>>(emptyList()) }
@@ -148,7 +169,21 @@ private fun TelefyApp() {
                             }
                         }
                     )
-                    Tab.Telegram -> ConnectTelegramScreen(
+                    Tab.Telegram -> if (telegramAuthState.value.stage == TelegramAuthUiState.Stage.AUTHORIZED) {
+                        SavedMessagesScreen(
+                            state = telegramAuthState.value,
+                            onUpload = { cloudUploadPicker.launch(arrayOf("*/*")) },
+                            onRefresh = { telegramManager.refreshSavedMessages() },
+                            onDownload = { telegramManager.downloadCloudFile(it) },
+                            onDelete = { telegramManager.deleteCloudFile(it) },
+                            onDisconnect = {
+                                telegramManager.logout()
+                                loginCode = ""
+                                twoStepPassword = ""
+                                telegramAuthState.value = TelegramAuthUiState()
+                            }
+                        )
+                    } else ConnectTelegramScreen(
                         apiId = apiId,
                         onApiIdChange = { apiId = it.filter(Char::isDigit).take(12); credentialMessage = null },
                         apiHash = apiHash,
@@ -526,6 +561,90 @@ private fun ConnectTelegramScreen(
                 fontSize = 13.sp,
                 lineHeight = 19.sp
             )
+        }
+    }
+}
+
+@Composable
+private fun SavedMessagesScreen(
+    state: TelegramAuthUiState,
+    onUpload: () -> Unit,
+    onRefresh: () -> Unit,
+    onDownload: (Int) -> Unit,
+    onDelete: (Long) -> Unit,
+    onDisconnect: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 124.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Telegram Cloud", fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                Text(state.displayName.ifBlank { "Saved Messages" }, color = Muted, fontSize = 14.sp)
+            }
+            IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Refresh cloud files") }
+            IconButton(onClick = onDisconnect) { Icon(Icons.Default.Logout, "Disconnect Telegram") }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = onUpload, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) {
+                Icon(Icons.Default.CloudUpload, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Upload file")
+            }
+            OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp)) {
+                Icon(Icons.Default.Sync, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Sync")
+            }
+        }
+        if (state.message.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(state.message, color = if (state.message.contains("failed", true) || state.message.contains("could not", true)) Color(0xFFB3261E) else Muted, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Saved Messages", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        Text("Files stored in your own Telegram account", color = Muted, fontSize = 13.sp)
+        Spacer(Modifier.height(10.dp))
+        if (state.cloudLoading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Spacer(Modifier.height(12.dp))
+        }
+        if (state.cloudFiles.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.Cloud, null, tint = Muted, modifier = Modifier.size(58.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text(if (state.cloudLoading) "Loading your cloud files…" else "No files found in Saved Messages", color = Muted)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Upload a file to store it in your Telegram account.", color = Muted, fontSize = 12.sp)
+                }
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                items(state.cloudFiles, key = { it.messageId }) { file ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Color.White).padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.InsertDriveFile, null, tint = Blue, modifier = Modifier.size(30.dp))
+                        Spacer(Modifier.width(11.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(file.name, fontWeight = FontWeight.Medium, maxLines = 1)
+                            Text(formatFileSize(file.size), color = Muted, fontSize = 12.sp)
+                            if (file.progress in 1..99) {
+                                Spacer(Modifier.height(5.dp))
+                                LinearProgressIndicator(progress = { file.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                            } else if (file.progress == 100) {
+                                Text("Downloaded", color = Color(0xFF267A45), fontSize = 11.sp)
+                            }
+                        }
+                        IconButton(onClick = { onDownload(file.fileId) }, enabled = file.progress != 100) {
+                            Icon(if (file.progress in 1..99) Icons.Default.Downloading else Icons.Default.Download, "Download")
+                        }
+                        IconButton(onClick = { onDelete(file.messageId) }) {
+                            Icon(Icons.Default.DeleteOutline, "Delete from Saved Messages", tint = Color(0xFFB3261E))
+                        }
+                    }
+                }
+            }
         }
     }
 }
