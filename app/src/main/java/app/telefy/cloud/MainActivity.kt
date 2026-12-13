@@ -195,6 +195,9 @@ private fun TelefyApp() {
                         SavedMessagesScreen(
                             state = telegramAuthState.value,
                             onUpload = { cloudUploadPicker.launch(arrayOf("*/*")) },
+                            onCreateFolder = { telegramManager.createFolder(it) },
+                            onOpenFolder = { telegramManager.openFolder(it) },
+                            onBackToSavedMessages = { telegramManager.openSavedMessagesFolder() },
                             onRefresh = { telegramManager.refreshSavedMessages() },
                             onLoadMore = { telegramManager.loadMoreSavedMessages() },
                             onDownload = { telegramManager.downloadCloudFile(it) },
@@ -638,6 +641,9 @@ private fun ConnectTelegramScreen(
 private fun SavedMessagesScreen(
     state: TelegramAuthUiState,
     onUpload: () -> Unit,
+    onCreateFolder: (String) -> Unit,
+    onOpenFolder: (Long) -> Unit,
+    onBackToSavedMessages: () -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onDownload: (Int) -> Unit,
@@ -645,11 +651,17 @@ private fun SavedMessagesScreen(
     onDelete: (Long) -> Unit,
     onDisconnect: () -> Unit
 ) {
+    var showCreateFolder by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
+    val activeFolder = state.folders.firstOrNull { it.chatId == state.activeFolderId }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 124.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (activeFolder != null) {
+                IconButton(onClick = onBackToSavedMessages) { Icon(Icons.Default.ArrowBack, "Back to Saved Messages") }
+            }
             Column(Modifier.weight(1f)) {
                 Text("Telegram Cloud", fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                Text(state.displayName.ifBlank { "Saved Messages" }, color = Muted, fontSize = 14.sp)
+                Text(if (activeFolder != null) activeFolder.title else state.displayName.ifBlank { "Saved Messages" }, color = Muted, fontSize = 14.sp, maxLines = 1)
             }
             IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Refresh cloud files") }
             IconButton(onClick = onDisconnect) { Icon(Icons.Default.Logout, "Disconnect Telegram") }
@@ -666,13 +678,52 @@ private fun SavedMessagesScreen(
                 Text("Sync")
             }
         }
+        OutlinedButton(
+            onClick = { newFolderName = ""; showCreateFolder = true },
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Icon(Icons.Default.CreateNewFolder, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Create Folder")
+        }
         if (state.message.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
             Text(state.message, color = if (state.message.contains("failed", true) || state.message.contains("could not", true)) Color(0xFFB3261E) else Muted, fontSize = 13.sp)
         }
-        Spacer(Modifier.height(14.dp))
-        Text("Saved Messages", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        Text("Files stored in your own Telegram account", color = Muted, fontSize = 13.sp)
+        if (activeFolder == null) {
+            Spacer(Modifier.height(14.dp))
+            Text("Your private folders", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+            Text("Each folder is a private Telegram group", color = Muted, fontSize = 13.sp)
+            if (state.folders.isEmpty()) {
+                Text("No folders yet. Create one to keep files separate.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp))
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
+                    state.folders.forEach { folder ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
+                                .clickable { onOpenFolder(folder.chatId) }.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Folder, null, tint = Blue, modifier = Modifier.size(28.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(folder.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text("Private Telegram group", color = Muted, fontSize = 12.sp)
+                            }
+                            Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("Saved Messages", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+            Text("Files stored in your own Telegram account", color = Muted, fontSize = 13.sp)
+        } else {
+            Spacer(Modifier.height(14.dp))
+            Text(activeFolder.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+            Text("Files stored in this private Telegram group", color = Muted, fontSize = 13.sp)
+        }
         Spacer(Modifier.height(10.dp))
         if (state.cloudLoading) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -738,6 +789,34 @@ private fun SavedMessagesScreen(
                 }
             }
         }
+    }
+    if (showCreateFolder) {
+        AlertDialog(
+            onDismissRequest = { showCreateFolder = false },
+            title = { Text("Create private folder") },
+            text = {
+                Column {
+                    Text("A new private Telegram group will be created for this folder.", color = Muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = newFolderName,
+                        onValueChange = { newFolderName = it.take(80) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Folder name") },
+                        placeholder = { Text("e.g. Photos, Documents") }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = newFolderName.trim()
+                    if (name.isNotBlank()) onCreateFolder(name)
+                    showCreateFolder = false
+                }, enabled = newFolderName.isNotBlank()) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { showCreateFolder = false }) { Text("Cancel") } }
+        )
     }
 }
 
