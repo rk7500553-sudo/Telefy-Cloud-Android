@@ -74,7 +74,7 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
                     ZipInputStream(raw).use { zis ->
                         while (true) {
                             val entry = zis.nextEntry ?: break
-                            val clean = entry.name.replace('\\\\', '/')
+                            val clean = entry.name.replace('\\', '/')
                             val parts = clean.split('/').filter { it.isNotBlank() && it != "." }
                             require(!clean.startsWith("/") && parts.none { it == ".." }) { "Unsafe archive path rejected." }
                             if (parts.isNotEmpty()) {
