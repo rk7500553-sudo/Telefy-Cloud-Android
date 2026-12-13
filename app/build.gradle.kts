@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -43,7 +45,7 @@ val decodeLauncherIcon by tasks.registering {
     doLast {
         val encoded = file("src/main/launcher/telefy_logo.webp.b64")
         if (!encoded.isFile) throw GradleException("Missing launcher artwork: ${encoded.path}")
-        val imageBytes = java.util.Base64.getDecoder().decode(encoded.readText().trim())
+        val imageBytes = Base64.getDecoder().decode(encoded.readText().trim())
         listOf(
             file("src/main/res/mipmap-nodpi/ic_launcher.webp"),
             file("src/main/res/drawable-nodpi/ic_launcher_foreground.webp")
