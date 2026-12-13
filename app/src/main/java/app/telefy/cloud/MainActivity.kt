@@ -25,6 +25,8 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -248,7 +250,25 @@ private fun TelefyApp() {
                         },
                         onBack = { selected = Tab.Home }
                     )
-                    Tab.Search -> PlaceholderScreen("Search", "Search in selected local folder", Icons.Default.Search)
+                    Tab.Search -> SearchFilesScreen(
+                        rootUri = rootUri,
+                        onChooseFolder = { folderPicker.launch(rootUri) },
+                        onOpen = { document ->
+                            if (document.isDirectory) {
+                                folderStack = folderStack + document.uri
+                                loadFolder(document.uri)
+                                selected = Tab.Files
+                            } else try {
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(document.uri, context.contentResolver.getType(document.uri) ?: "*/*")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(intent)
+                            } catch (_: Exception) {
+                                storageError = "No app found to open this file."
+                            }
+                        }
+                    )
                     Tab.More -> ToolsScreen(rootUri = rootUri, onChooseFolder = { folderPicker.launch(rootUri) })
                 }
             }
@@ -359,6 +379,97 @@ private fun LocalFilesScreen(
                             Text(if (doc.isDirectory) "Folder" else formatFileSize(doc.length()), color = Muted, fontSize = 12.sp)
                         }
                         if (!doc.isDirectory) Icon(Icons.Default.OpenInNew, null, tint = Muted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchFilesScreen(
+    rootUri: Uri?,
+    onChooseFolder: () -> Unit,
+    onOpen: (DocumentFile) -> Unit
+) {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
+    var scanning by remember { mutableStateOf(false) }
+
+    LaunchedEffect(rootUri, query) {
+        val term = query.trim()
+        if (rootUri == null || term.isBlank()) {
+            results = emptyList()
+            scanning = false
+        } else {
+            scanning = true
+            results = withContext(Dispatchers.IO) {
+                val found = mutableListOf<DocumentFile>()
+                val root = DocumentFile.fromTreeUri(context, rootUri)
+                fun walk(folder: DocumentFile, depth: Int) {
+                    if (depth > 12 || found.size >= 300) return
+                    folder.listFiles().forEach { item ->
+                        val name = item.name.orEmpty()
+                        if (name.contains(term, ignoreCase = true)) found.add(item)
+                        if (item.isDirectory && found.size < 300) walk(item, depth + 1)
+                    }
+                }
+                if (root != null) walk(root, 0)
+                found
+            }
+            scanning = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(bottom = 124.dp)) {
+        Text("Search", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 22.dp, bottom = 16.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("Search files and folders") },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear search") }
+            },
+            shape = RoundedCornerShape(20.dp)
+        )
+        Spacer(Modifier.height(12.dp))
+        if (rootUri == null) {
+            Text("Choose a folder before searching your files.", color = Muted)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onChooseFolder) { Text("Choose folder") }
+        } else if (query.isBlank()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.Search, null, tint = Muted, modifier = Modifier.size(54.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text("Search your files", fontWeight = FontWeight.SemiBold)
+                    Text("Find files and folders by name.", color = Muted, fontSize = 13.sp)
+                }
+            }
+        } else if (scanning) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        } else if (results.isEmpty()) {
+            Text("No files or folders match “$query”.", color = Muted)
+        } else {
+            Text("${results.size} results", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(results, key = { it.uri.toString() }) { item ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
+                            .clickable { onOpen(item) }.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(if (item.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null, tint = Blue)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(item.name ?: "Unnamed", fontWeight = FontWeight.Medium, maxLines = 1)
+                            Text(if (item.isDirectory) "Folder" else formatFileSize(item.length()), color = Muted, fontSize = 12.sp)
+                        }
+                        Icon(Icons.Default.ChevronRight, null, tint = Muted)
                     }
                 }
             }
