@@ -170,7 +170,9 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
             "Large files" -> { busy = true; entries = scan().filter { it.file.length() >= 50L * 1024L * 1024L }.sortedByDescending { it.file.length() }; busy = false }
             "Duplicates" -> {
                 busy = true
-                val groups = scan().groupBy { "${it.file.length()}:${sha256(context, it.file.uri)}" }.values.filter { it.size > 1 }
+                val groups = scan().mapNotNull { entry ->
+                    sha256(context, entry.file.uri)?.let { hash -> (entry.file.length().toString() + ":" + hash) to entry }
+                }.groupBy({ it.first }, { it.second }).values.filter { it.size > 1 }
                 entries = groups.flatten().sortedBy { it.relativePath }
                 busy = false
             }
