@@ -71,7 +71,7 @@ jobs:
           chmod +x check-environment.sh build-openssl.sh build-tdlib.sh
           ./check-environment.sh
           ./build-openssl.sh "$ANDROID_SDK_ROOT" "27.2.12479018" "third-party/openssl"
-          ./build-tdlib.sh "$ANDROID_SDK_ROOT" "27.2.12479018" "third-party/openssl" "c++_static" "Java" "26" "arm64-v8a armeabi-v7a x86_64 x86"
+          ./build-tdlib.sh "$ANDROID_SDK_ROOT" "27.2.12479018" "third-party/openssl" "c++_static" "Java" "26" "arm64-v8a"
 
       - name: Integrate TDLib Java API and native libraries
         run: |
@@ -93,10 +93,8 @@ jobs:
           test -s "$APK"
           unzip -t "$APK" >/dev/null
           "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.telefy.cloud'"
-          for ABI in arm64-v8a armeabi-v7a x86_64 x86; do
-            unzip -l "$APK" | grep -q "lib/$ABI/libtdjni.so"
-          done
-          echo "APK archive, package ID and all four TDLib JNI ABIs verified."
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libtdjni.so"
+          echo "APK archive, package ID and arm64-v8a TDLib JNI library verified."
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
