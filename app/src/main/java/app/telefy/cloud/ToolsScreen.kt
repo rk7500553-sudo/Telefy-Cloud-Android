@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.core.content.FileProvider
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -45,7 +46,6 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
     var status by remember { mutableStateOf<String?>(null) }
     var downloadsUri by remember { mutableStateOf<Uri?>(null) }
     var trashRefresh by remember { mutableIntStateOf(0) }
-    var selectedApp by remember { mutableStateOf<String?>(null) }
 
     fun scan(includeHidden: Boolean = true): List<ToolEntry> {
         val root = rootUri?.let { DocumentFile.fromTreeUri(context, it) } ?: return emptyList()
@@ -63,14 +63,6 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
         return result
     }
 
-    val extractPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { zipUri ->
-        if (zipUri != null) {
-            status = "Choose a destination folder to extract the archive."
-            // The selected archive is kept until the destination picker returns.
-            context.getSharedPreferences("telefy_tools", Context.MODE_PRIVATE).edit().putString("pending_zip", zipUri.toString()).apply()
-            destinationPicker.launch(null)
-        }
-    }
     val destinationPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { destUri ->
         val zipUri = context.getSharedPreferences("telefy_tools", Context.MODE_PRIVATE).getString("pending_zip", null)?.let(Uri::parse)
         if (destUri != null && zipUri != null) {
@@ -112,11 +104,12 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
             }
         }
     }
-    val compressPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            context.getSharedPreferences("telefy_tools", Context.MODE_PRIVATE).edit()
-                .putString("zip_uris", uris.joinToString("|") { Uri.encode(it.toString()) }).apply()
-            createZipPicker.launch("telefy_archive.zip")
+    val extractPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { zipUri ->
+        if (zipUri != null) {
+            status = "Choose a destination folder to extract the archive."
+            // The selected archive is kept until the destination picker returns.
+            context.getSharedPreferences("telefy_tools", Context.MODE_PRIVATE).edit().putString("pending_zip", zipUri.toString()).apply()
+            destinationPicker.launch(null)
         }
     }
     val createZipPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { outUri ->
@@ -142,6 +135,13 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
             }
         }
     }
+    val compressPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            context.getSharedPreferences("telefy_tools", Context.MODE_PRIVATE).edit()
+                .putString("zip_uris", uris.joinToString("|") { Uri.encode(it.toString()) }).apply()
+            createZipPicker.launch("telefy_archive.zip")
+        }
+    }
     val downloadsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             try {
@@ -160,7 +160,7 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
         ToolRow("Hidden files", "Dot-files and hidden folders", Icons.Default.VisibilityOff, "Hidden files"),
         ToolRow("Compress", "Create ZIP archives from selected files", Icons.Default.Archive, "Compress"),
         ToolRow("Extract", "Unpack ZIP archives into a folder", Icons.Default.Unarchive, "Extract"),
-        ToolRow("Apps", "Launch installed apps and share their APKs", Icons.Default.Android, "Apps")
+        ToolRow("Apps", "Installed apps, app info and APK sharing", Icons.Default.Android, "Apps")
     )
 
     fun openTool(action: String) {
@@ -214,6 +214,19 @@ fun ToolsScreen(rootUri: Uri?, onChooseFolder: () -> Unit) {
                                     Text(entry.file.name ?: entry.relativePath, maxLines = 1, fontWeight = FontWeight.Medium)
                                     Text("${formatToolSize(entry.file.length())} · ${entry.relativePath}", color = Color.Gray, fontSize = 12.sp, maxLines = 2)
                                 }
+                                IconButton(onClick = {
+                                    try {
+                                        val trash = File(context.filesDir, "recycle_bin").apply { mkdirs() }
+                                        val safeName = "${System.currentTimeMillis()}_${(entry.file.name ?: "file").replace(Regex("[^A-Za-z0-9._-]"), "_")}"
+                                        val saved = File(trash, safeName)
+                                        context.contentResolver.openInputStream(entry.file.uri)?.use { input -> saved.outputStream().use { input.copyTo(it) } }
+                                            ?: error("Cannot read this file.")
+                                        if (!entry.file.delete()) { saved.delete(); error("Android could not remove the original file.") }
+                                        entries = entries.filterNot { it.file.uri == entry.file.uri }
+                                        status = "Moved to Recycle bin. Restore it from there if needed."
+                                        trashRefresh++
+                                    } catch (e: Exception) { status = "Could not move file: ${e.message}" }
+                                }) { Icon(Icons.Default.DeleteOutline, "Move to Recycle bin", tint = Color(0xFFB3261E)) }
                             }
                         }
                     }
@@ -319,32 +332,39 @@ private fun InstalledAppsPage() {
                 val launch = context.packageManager.getLaunchIntentForPackage(info.activityInfo.packageName)
                 if (launch != null) context.startActivity(launch)
             }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.graphics.painter.BitmapPainter(
-                        android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
-                    ),
-                    contentDescription = null, modifier = Modifier.size(1.dp)
-                )
                 Icon(Icons.Default.Android, null, tint = Color(0xFF4385F5), modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(info.loadLabel(context.packageManager).toString(), fontWeight = FontWeight.Medium)
                     Text(info.activityInfo.packageName, color = Color.Gray, fontSize = 11.sp)
                 }
-                Icon(Icons.Default.OpenInNew, null, tint = Color.Gray)
+                IconButton(onClick = {
+                    try {
+                        val apk = File(info.activityInfo.applicationInfo.sourceDir)
+                        val apkUri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", apk)
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/vnd.android.package-archive"
+                            putExtra(Intent.EXTRA_STREAM, apkUri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(send, "Share APK"))
+                    } catch (_: Exception) { }
+                }) { Icon(Icons.Default.Share, "Share APK", tint = Color.Gray) }
             }
         }
     }
 }
 
-private fun sha256(context: Context, uri: Uri): String? = try {
-    val digest = MessageDigest.getInstance("SHA-256")
-    context.contentResolver.openInputStream(uri)?.use { input ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) { val n = input.read(buffer); if (n <= 0) break; digest.update(buffer, 0, n) }
-    } ?: return null
-    digest.digest().joinToString("") { "%02x".format(it) }
-} catch (_: Exception) { null }
+private fun sha256(context: Context, uri: Uri): String? {
+    return try {
+        val digest = MessageDigest.getInstance("SHA-256")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) { val n = input.read(buffer); if (n <= 0) break; digest.update(buffer, 0, n) }
+        } ?: return null
+        digest.digest().joinToString("") { "%02x".format(it) }
+    } catch (_: Exception) { null }
+}
 
 private fun displayName(context: Context, uri: Uri): String? =
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
