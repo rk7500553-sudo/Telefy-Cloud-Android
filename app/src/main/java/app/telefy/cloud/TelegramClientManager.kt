@@ -251,7 +251,7 @@ class TelegramClientManager(
     }
 
     fun loadMoreSavedMessages() {
-        val chatId = savedMessagesChatId
+        val chatId = activeCloudChatId.takeIf { it != 0L } ?: savedMessagesChatId
         if (chatId == 0L || !canLoadMoreSavedMessages || oldestLoadedMessageId == 0L) return
         requestSavedMessagesPage(chatId, loadOlder = true)
     }
