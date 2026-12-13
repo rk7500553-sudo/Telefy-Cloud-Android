@@ -38,6 +38,24 @@ class TelegramClientManager(
         mainHandler.post { onStateChanged(state) }
     }
 
+    private fun requestPhoneNumberIfNeeded() {
+        if (pendingPhoneNumber.isBlank() || phoneRequestSent) return
+        phoneRequestSent = true
+        publish(TelegramAuthUiState(TelegramAuthUiState.Stage.SENDING_CODE, "Requesting Telegram login code…"))
+        client?.send(TdApi.SetAuthenticationPhoneNumber(pendingPhoneNumber, null)) { result ->
+            if (result is TdApi.Error) {
+                phoneRequestSent = false
+                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.ERROR, "Could not send login code: ${result.message}"))
+            }
+        }
+    }
+
+    fun initialize(apiIdText: String, apiHash: String) {
+        val apiId = apiIdText.toIntOrNull() ?: return
+        if (apiId <= 0 || !apiHash.matches(Regex("^[a-fA-F0-9]{32}$")) || client != null) return
+        client = createTelegramClient(apiId, apiHash)
+    }
+
     fun startLogin(apiIdText: String, apiHash: String, phoneNumber: String) {
         val apiId = apiIdText.toIntOrNull()
         if (apiId == null || apiId <= 0) {
@@ -56,19 +74,20 @@ class TelegramClientManager(
         phoneRequestSent = false
         publish(TelegramAuthUiState(TelegramAuthUiState.Stage.CONNECTING, "Connecting securely to Telegram…"))
         try {
-            if (client != null) {
-                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.ERROR, "A Telegram session is already running. Close it before starting again."))
-                return
-            }
-            client = Client.create({ update ->
-                if (update is TdApi.UpdateAuthorizationState) {
-                    handleAuthorizationState(update.authorizationState, apiId, apiHash)
-                }
-            }, null, null)
+            if (client == null) client = createTelegramClient(apiId, apiHash)
+            else requestPhoneNumberIfNeeded()
         } catch (error: Throwable) {
             client = null
             publish(TelegramAuthUiState(TelegramAuthUiState.Stage.ERROR, safeError(error)))
         }
+    }
+
+    private fun createTelegramClient(apiId: Int, apiHash: String): Client {
+        return Client.create({ update ->
+            if (update is TdApi.UpdateAuthorizationState) {
+                handleAuthorizationState(update.authorizationState, apiId, apiHash)
+            }
+        }, null, null)
     }
 
     private fun handleAuthorizationState(
@@ -101,16 +120,8 @@ class TelegramClientManager(
                 }
             }
             is TdApi.AuthorizationStateWaitPhoneNumber -> {
-                if (!phoneRequestSent) {
-                    phoneRequestSent = true
-                    publish(TelegramAuthUiState(TelegramAuthUiState.Stage.SENDING_CODE, "Requesting Telegram login code…"))
-                    client?.send(TdApi.SetAuthenticationPhoneNumber(pendingPhoneNumber, null)) { result ->
-                        if (result is TdApi.Error) {
-                            phoneRequestSent = false
-                            publish(TelegramAuthUiState(TelegramAuthUiState.Stage.ERROR, "Could not send login code: ${result.message}"))
-                        }
-                    }
-                }
+                if (pendingPhoneNumber.isNotBlank()) requestPhoneNumberIfNeeded()
+                else publish(TelegramAuthUiState(TelegramAuthUiState.Stage.IDLE, "Enter your phone number to connect Telegram."))
             }
             is TdApi.AuthorizationStateWaitCode -> {
                 publish(TelegramAuthUiState(TelegramAuthUiState.Stage.WAITING_FOR_CODE, "Enter the login code sent by Telegram."))
