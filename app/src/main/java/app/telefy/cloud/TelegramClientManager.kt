@@ -170,6 +170,117 @@ class TelegramClientManager(
         }
     }
 
+    fun refreshSavedMessages() {
+        if (savedMessagesChatId != 0L) loadSavedMessages(savedMessagesChatId)
+    }
+
+    private fun openSavedMessages(userId: Long) {
+        client?.send(TdApi.GetChat(userId)) { result ->
+            if (result is TdApi.Chat) {
+                savedMessagesChatId = result.id
+                loadSavedMessages(result.id)
+            } else if (result is TdApi.Error) {
+                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Connected, but Saved Messages could not be opened: ${result.message}"))
+            }
+        }
+    }
+
+    private fun loadSavedMessages(chatId: Long) {
+        publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Loading Saved Messages…", cloudFiles = latestCloudFiles, cloudLoading = true))
+        client?.send(TdApi.GetChatHistory(chatId, 0L, 0, 100, false)) { result ->
+            if (result is TdApi.Messages) {
+                latestCloudFiles = result.messages.mapNotNull { toCloudFile(it) }.sortedByDescending { it.messageId }
+                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Loaded ${latestCloudFiles.size} files.", cloudFiles = latestCloudFiles))
+            } else if (result is TdApi.Error) {
+                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Could not load Saved Messages: ${result.message}", cloudFiles = latestCloudFiles))
+            }
+        }
+    }
+
+    private fun toCloudFile(message: TdApi.Message): TelegramCloudFile? {
+        val content = message.content
+        val file: TdApi.File
+        val name: String
+        val mime: String
+        when (content) {
+            is TdApi.MessageDocument -> {
+                file = content.document.document
+                name = content.document.fileName.ifBlank { "Document ${message.id}" }
+                mime = content.document.mimeType.ifBlank { "application/octet-stream" }
+            }
+            is TdApi.MessageVideo -> {
+                file = content.video.video
+                name = content.video.fileName.ifBlank { "Video ${message.id}.mp4" }
+                mime = content.video.mimeType.ifBlank { "video/mp4" }
+            }
+            is TdApi.MessageAudio -> {
+                file = content.audio.audio
+                name = content.audio.fileName.ifBlank { "Audio ${message.id}" }
+                mime = content.audio.mimeType.ifBlank { "audio/mpeg" }
+            }
+            is TdApi.MessageAnimation -> {
+                file = content.animation.animation
+                name = content.animation.fileName.ifBlank { "Animation ${message.id}.mp4" }
+                mime = content.animation.mimeType.ifBlank { "video/mp4" }
+            }
+            is TdApi.MessagePhoto -> {
+                val largest = content.photo.sizes.maxByOrNull { it.photo.size } ?: return null
+                file = largest.photo
+                name = "Photo_${message.id}.jpg"
+                mime = "image/jpeg"
+            }
+            is TdApi.MessageVoiceNote -> {
+                file = content.voiceNote.voice
+                name = "Voice_${message.id}.ogg"
+                mime = "audio/ogg"
+            }
+            else -> return null
+        }
+        val progress = if (file.local.isDownloadingCompleted) 100 else
+            (file.local.downloadedSize.toDouble() / file.size.coerceAtLeast(1L) * 100).toInt().coerceIn(0, 99)
+        return TelegramCloudFile(message.id, file.id, name, mime, file.size, file.local.path, progress)
+    }
+
+    private fun updateCloudFile(file: TdApi.File) {
+        val list = latestCloudFiles.toMutableList()
+        val index = list.indexOfFirst { it.fileId == file.id }
+        if (index < 0) return
+        val item = list[index]
+        val progress = if (file.local.isDownloadingCompleted) 100 else
+            (file.local.downloadedSize.toDouble() / file.size.coerceAtLeast(1L) * 100).toInt().coerceIn(0, 99)
+        list[index] = item.copy(downloadedPath = if (progress == 100) file.local.path else item.downloadedPath, progress = progress)
+        latestCloudFiles = list
+        publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "File status updated.", cloudFiles = list))
+    }
+
+    fun downloadCloudFile(fileId: Int) {
+        client?.send(TdApi.DownloadFile(fileId, 32, 0L, 0L, false)) { result ->
+            if (result is TdApi.Error) publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Download failed: ${result.message}", cloudFiles = latestCloudFiles))
+        }
+    }
+
+    fun uploadFile(localPath: String, fileName: String) {
+        val chatId = savedMessagesChatId
+        if (chatId == 0L) {
+            publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Saved Messages is not ready yet.", cloudFiles = latestCloudFiles))
+            return
+        }
+        val input = TdApi.InputMessageDocument(TdApi.InputFileLocal(localPath), TdApi.FormattedText(fileName, emptyArray()), false)
+        client?.send(TdApi.SendMessage(chatId, 0L, null, null, null, input)) { result ->
+            if (result is TdApi.Error) publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Upload failed: ${result.message}", cloudFiles = latestCloudFiles))
+            else loadSavedMessages(chatId)
+        }
+    }
+
+    fun deleteCloudFile(messageId: Long) {
+        val chatId = savedMessagesChatId
+        if (chatId == 0L) return
+        client?.send(TdApi.DeleteMessages(chatId, longArrayOf(messageId), true)) { result ->
+            if (result is TdApi.Error) publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Delete failed: ${result.message}", cloudFiles = latestCloudFiles))
+            else loadSavedMessages(chatId)
+        }
+    }
+
     fun submitCode(code: String) {
         if (code.isBlank()) {
             publish(TelegramAuthUiState(TelegramAuthUiState.Stage.ERROR, "Enter the Telegram login code."))
