@@ -88,6 +88,22 @@ private fun TelefyApp() {
             }
         }
     }
+    var pendingExportPath by remember { mutableStateOf<String?>(null) }
+    val cloudExportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val sourcePath = pendingExportPath
+        if (uri != null && sourcePath != null) {
+            try {
+                File(sourcePath).inputStream().use { input ->
+                    context.contentResolver.openOutputStream(uri)?.use { output -> input.copyTo(output) }
+                        ?: throw IllegalStateException("Could not save file to the selected location.")
+                }
+                telegramAuthState.value = telegramAuthState.value.copy(message = "File saved to your device.")
+            } catch (error: Exception) {
+                telegramAuthState.value = telegramAuthState.value.copy(message = error.message ?: "Could not export file.")
+            }
+        }
+        pendingExportPath = null
+    }
     var rootUri by remember { mutableStateOf(prefs.getString("tree_uri", null)?.let(Uri::parse)) }
     var documents by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
     var folderStack by remember { mutableStateOf<List<Uri>>(emptyList()) }
@@ -175,6 +191,10 @@ private fun TelefyApp() {
                             onUpload = { cloudUploadPicker.launch(arrayOf("*/*")) },
                             onRefresh = { telegramManager.refreshSavedMessages() },
                             onDownload = { telegramManager.downloadCloudFile(it) },
+                            onSaveToDevice = { file ->
+                                pendingExportPath = file.downloadedPath
+                                cloudExportPicker.launch(file.name)
+                            },
                             onDelete = { telegramManager.deleteCloudFile(it) },
                             onDisconnect = {
                                 telegramManager.logout()
@@ -571,6 +591,7 @@ private fun SavedMessagesScreen(
     onUpload: () -> Unit,
     onRefresh: () -> Unit,
     onDownload: (Int) -> Unit,
+    onSaveToDevice: (TelegramCloudFile) -> Unit,
     onDelete: (Long) -> Unit,
     onDisconnect: () -> Unit
 ) {
@@ -636,8 +657,14 @@ private fun SavedMessagesScreen(
                                 Text("Downloaded", color = Color(0xFF267A45), fontSize = 11.sp)
                             }
                         }
-                        IconButton(onClick = { onDownload(file.fileId) }, enabled = file.progress != 100) {
-                            Icon(if (file.progress in 1..99) Icons.Default.Downloading else Icons.Default.Download, "Download")
+                        if (file.progress == 100 && file.downloadedPath.isNotBlank()) {
+                            IconButton(onClick = { onSaveToDevice(file) }) {
+                                Icon(Icons.Default.SaveAlt, "Save to device")
+                            }
+                        } else {
+                            IconButton(onClick = { onDownload(file.fileId) }, enabled = file.progress !in 1..99) {
+                                Icon(if (file.progress in 1..99) Icons.Default.Downloading else Icons.Default.Download, "Download")
+                            }
                         }
                         IconButton(onClick = { onDelete(file.messageId) }) {
                             Icon(Icons.Default.DeleteOutline, "Delete from Saved Messages", tint = Color(0xFFB3261E))
