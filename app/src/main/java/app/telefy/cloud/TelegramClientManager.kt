@@ -266,7 +266,8 @@ class TelegramClientManager(
             publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Saved Messages is not ready yet.", cloudFiles = latestCloudFiles))
             return
         }
-        val input = TdApi.InputMessageDocument(TdApi.InputFileLocal(localPath), TdApi.FormattedText(fileName, emptyArray()))
+        val document = TdApi.InputDocument(TdApi.InputFileLocal(localPath), null, false)
+        val input = TdApi.InputMessageDocument(document, TdApi.FormattedText(fileName, emptyArray()))
         client?.send(TdApi.SendMessage(chatId, null, null, null, null, input)) { result ->
             if (result is TdApi.Error) publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Upload failed: ${result.message}", cloudFiles = latestCloudFiles))
             else loadSavedMessages(chatId)
