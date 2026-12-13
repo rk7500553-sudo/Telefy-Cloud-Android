@@ -196,6 +196,7 @@ private fun TelefyApp() {
                             state = telegramAuthState.value,
                             onUpload = { cloudUploadPicker.launch(arrayOf("*/*")) },
                             onRefresh = { telegramManager.refreshSavedMessages() },
+                            onLoadMore = { telegramManager.loadMoreSavedMessages() },
                             onDownload = { telegramManager.downloadCloudFile(it) },
                             onSaveToDevice = { file ->
                                 pendingExportPath = file.downloadedPath
@@ -638,6 +639,7 @@ private fun SavedMessagesScreen(
     state: TelegramAuthUiState,
     onUpload: () -> Unit,
     onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
     onDownload: (Int) -> Unit,
     onSaveToDevice: (TelegramCloudFile) -> Unit,
     onDelete: (Long) -> Unit,
@@ -684,6 +686,10 @@ private fun SavedMessagesScreen(
                     Text(if (state.cloudLoading) "Loading your cloud files…" else "No files found in Saved Messages", color = Muted)
                     Spacer(Modifier.height(6.dp))
                     Text("Upload a file to store it in your Telegram account.", color = Muted, fontSize = 12.sp)
+                    if (state.canLoadMore) {
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onClick = onLoadMore, enabled = !state.cloudLoading) { Text("Load older messages") }
+                    }
                 }
             }
         } else {
@@ -716,6 +722,17 @@ private fun SavedMessagesScreen(
                         }
                         IconButton(onClick = { onDelete(file.messageId) }) {
                             Icon(Icons.Default.DeleteOutline, "Delete from Saved Messages", tint = Color(0xFFB3261E))
+                        }
+                    }
+                }
+                if (state.canLoadMore) {
+                    item(key = "load_older_messages") {
+                        OutlinedButton(
+                            onClick = onLoadMore,
+                            enabled = !state.cloudLoading,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                        ) {
+                            Text(if (state.cloudLoading) "Loading…" else "Load older messages")
                         }
                     }
                 }
