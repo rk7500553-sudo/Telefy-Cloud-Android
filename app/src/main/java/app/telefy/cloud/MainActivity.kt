@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.rememberCoroutineScope
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -27,6 +28,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,20 +79,44 @@ private fun TelefyApp() {
     }
     var loginCode by remember { mutableStateOf("") }
     var twoStepPassword by remember { mutableStateOf("") }
-    val cloudUploadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            try {
-                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) cursor.getString(0) else null
-                } ?: "upload_${System.currentTimeMillis()}"
-                val uploadDir = File(context.cacheDir, "cloud_uploads").apply { mkdirs() }
-                val localCopy = File(uploadDir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    localCopy.outputStream().use { output -> input.copyTo(output) }
-                } ?: throw IllegalStateException("Could not read selected file.")
-                telegramManager.uploadFile(localCopy.absolutePath, name)
-            } catch (error: Exception) {
-                telegramAuthState.value = telegramAuthState.value.copy(message = error.message ?: "Could not prepare file for upload.")
+    val uploadScope = rememberCoroutineScope()
+    val cloudUploadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            uploadScope.launch {
+                val preparedFiles = mutableListOf<Pair<String, String>>()
+                var preparationError: String? = null
+                for (uri in uris) {
+                    try {
+                        val name = withContext(Dispatchers.IO) {
+                            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                                if (cursor.moveToFirst()) cursor.getString(0) else null
+                            }?.takeIf { it.isNotBlank() } ?: "upload_${System.currentTimeMillis()}"
+                        }
+                        val localCopy = withContext(Dispatchers.IO) {
+                            val uploadDir = File(context.cacheDir, "cloud_uploads").apply { mkdirs() }
+                            val safeSuffix = name.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(48)
+                            val destination = File.createTempFile("tfy_", "_$safeSuffix", uploadDir)
+                            try {
+                                context.contentResolver.openInputStream(uri)?.use { input ->
+                                    destination.outputStream().use { output -> input.copyTo(output) }
+                                } ?: throw IllegalStateException("Could not read $name.")
+                                destination
+                            } catch (error: Exception) {
+                                destination.delete()
+                                throw error
+                            }
+                        }
+                        preparedFiles += localCopy.absolutePath to name
+                    } catch (error: Exception) {
+                        preparationError = error.message ?: "Could not prepare one of the selected files."
+                    }
+                }
+                if (preparedFiles.isNotEmpty()) telegramManager.uploadFiles(preparedFiles)
+                if (preparationError != null) {
+                    telegramAuthState.value = telegramAuthState.value.copy(
+                        message = if (preparedFiles.isEmpty()) preparationError!! else "Some files could not be prepared. ${preparedFiles.size} file(s) are queued for upload."
+                    )
+                }
             }
         }
     }
