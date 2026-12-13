@@ -8,13 +8,17 @@ import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.io.File
 
+data class TelegramCloudFolder(val chatId: Long, val title: String)
+
 data class TelegramAuthUiState(
     val stage: Stage = Stage.IDLE,
     val message: String = "",
     val displayName: String = "",
     val cloudFiles: List<TelegramCloudFile> = emptyList(),
     val cloudLoading: Boolean = false,
-    val canLoadMore: Boolean = false
+    val canLoadMore: Boolean = false,
+    val folders: List<TelegramCloudFolder> = emptyList(),
+    val activeFolderId: Long? = null
 ) {
     enum class Stage {
         IDLE, CONNECTING, SENDING_CODE, WAITING_FOR_CODE, CHECKING_CODE,
@@ -47,12 +51,40 @@ class TelegramClientManager(
     @Volatile private var pendingPhoneNumber: String = ""
     @Volatile private var phoneRequestSent = false
     @Volatile private var savedMessagesChatId: Long = 0L
+    @Volatile private var activeCloudChatId: Long = 0L
+    @Volatile private var activeFolderId: Long? = null
+    @Volatile private var knownFolders: List<TelegramCloudFolder> = emptyList()
+    private val folderPrefs = appContext.getSharedPreferences("telegram_cloud_folders", Context.MODE_PRIVATE)
     @Volatile private var latestCloudFiles: List<TelegramCloudFile> = emptyList()
+
+    init { knownFolders = loadStoredFolders() }
+
+    private fun loadStoredFolders(): List<TelegramCloudFolder> {
+        val raw = folderPrefs.getString("folders", "[]") ?: "[]"
+        return try {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optLong("chatId", 0L)
+                val title = item.optString("title", "").trim()
+                if (id == 0L || title.isBlank()) null else TelegramCloudFolder(id, title)
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun persistFolders() {
+        val array = org.json.JSONArray()
+        knownFolders.forEach { folder ->
+            array.put(org.json.JSONObject().put("chatId", folder.chatId).put("title", folder.title))
+        }
+        folderPrefs.edit().putString("folders", array.toString()).apply()
+    }
     @Volatile private var oldestLoadedMessageId: Long = 0L
     @Volatile private var canLoadMoreSavedMessages: Boolean = false
 
     private fun publish(state: TelegramAuthUiState) {
-        mainHandler.post { onStateChanged(state) }
+        val enriched = state.copy(folders = knownFolders, activeFolderId = activeFolderId)
+        mainHandler.post { onStateChanged(enriched) }
     }
 
     private fun requestPhoneNumberIfNeeded() {
@@ -175,7 +207,7 @@ class TelegramClientManager(
     }
 
     fun refreshSavedMessages() {
-        val chatId = savedMessagesChatId
+        val chatId = activeCloudChatId.takeIf { it != 0L } ?: savedMessagesChatId
         if (chatId != 0L) {
             loadSavedMessages(chatId)
         } else {
@@ -190,6 +222,7 @@ class TelegramClientManager(
     }
 
     private fun openSavedMessages(userId: Long) {
+        activeFolderId = null
         // Ensure TDLib has a chat object for the account's self-chat (Saved Messages).
         client?.send(TdApi.CreatePrivateChat(userId, true)) { result ->
             if (result is TdApi.Chat) {
@@ -211,6 +244,7 @@ class TelegramClientManager(
     }
 
     private fun loadSavedMessages(chatId: Long) {
+        activeCloudChatId = chatId
         oldestLoadedMessageId = 0L
         canLoadMoreSavedMessages = false
         requestSavedMessagesPage(chatId, loadOlder = false)
@@ -327,6 +361,35 @@ class TelegramClientManager(
         publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "File status updated.", cloudFiles = list))
     }
 
+    fun createFolder(titleInput: String) {
+        val title = titleInput.trim().take(80)
+        if (title.isBlank()) { publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Enter a folder name.")); return }
+        val activeClient = client
+        if (activeClient == null) { publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Connect Telegram before creating a folder.")); return }
+        publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Creating private Telegram group…", cloudFiles = latestCloudFiles, cloudLoading = true))
+        activeClient.send(TdApi.CreateNewSupergroupChat(title, false, "Private file storage created by Telefy Cloud")) { result ->
+            if (result is TdApi.Chat) {
+                val folder = TelegramCloudFolder(result.id, title)
+                knownFolders = (knownFolders.filterNot { it.chatId == result.id } + folder).sortedBy { it.title.lowercase() }
+                persistFolders(); activeFolderId = result.id; latestCloudFiles = emptyList(); loadSavedMessages(result.id)
+                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Private folder created in your Telegram account.", cloudFiles = emptyList()))
+            } else if (result is TdApi.Error) {
+                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Could not create Telegram group: " + result.message, cloudFiles = latestCloudFiles))
+            }
+        }
+    }
+
+    fun openFolder(chatId: Long) {
+        val folder = knownFolders.firstOrNull { it.chatId == chatId } ?: return
+        activeFolderId = folder.chatId; latestCloudFiles = emptyList(); loadSavedMessages(folder.chatId)
+    }
+
+    fun openSavedMessagesFolder() {
+        activeFolderId = null; latestCloudFiles = emptyList()
+        val chatId = savedMessagesChatId
+        if (chatId != 0L) loadSavedMessages(chatId)
+    }
+
     fun downloadCloudFile(fileId: Int) {
         client?.send(TdApi.DownloadFile(fileId, 32, 0L, 0L, false)) { result ->
             if (result is TdApi.Error) publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Download failed: ${result.message}", cloudFiles = latestCloudFiles))
@@ -334,7 +397,7 @@ class TelegramClientManager(
     }
 
     fun uploadFile(localPath: String, fileName: String) {
-        val chatId = savedMessagesChatId
+        val chatId = activeCloudChatId.takeIf { it != 0L } ?: savedMessagesChatId
         if (chatId == 0L) {
             publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Saved Messages is not ready yet.", cloudFiles = latestCloudFiles))
             return
@@ -348,7 +411,7 @@ class TelegramClientManager(
     }
 
     fun deleteCloudFile(messageId: Long) {
-        val chatId = savedMessagesChatId
+        val chatId = activeCloudChatId.takeIf { it != 0L } ?: savedMessagesChatId
         if (chatId == 0L) return
         client?.send(TdApi.DeleteMessages(chatId, longArrayOf(messageId), true)) { result ->
             if (result is TdApi.Error) publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Delete failed: ${result.message}", cloudFiles = latestCloudFiles))
