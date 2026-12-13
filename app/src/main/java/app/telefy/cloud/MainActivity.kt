@@ -249,7 +249,7 @@ private fun TelefyApp() {
                         onBack = { selected = Tab.Home }
                     )
                     Tab.Search -> PlaceholderScreen("Search", "Search in selected local folder", Icons.Default.Search)
-                    Tab.More -> PlaceholderScreen("More", "Settings and preferences", Icons.Default.GridView)
+                    Tab.More -> ToolsScreen(rootUri = rootUri, onChooseFolder = { folderPicker.launch(rootUri) })
                 }
             }
             BottomPillBar(selected, { selected = it }, Modifier.align(Alignment.BottomCenter).padding(start = 26.dp, end = 26.dp, bottom = 24.dp))
@@ -710,7 +710,7 @@ private fun NavItem(tab: Tab, selected: Tab, icon: androidx.compose.ui.graphics.
             Icon(icon, tab.name, tint = if (active) Color.White else Muted, modifier = Modifier.size(25.dp))
             if (active && showLabel) {
                 Spacer(Modifier.width(9.dp))
-                Text(tab.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text(if (tab == Tab.More) "Tools" else tab.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
         }
     }
