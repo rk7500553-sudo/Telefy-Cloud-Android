@@ -696,7 +696,7 @@ private fun SavedMessagesScreen(
             Button(onClick = onUpload, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) {
                 Icon(Icons.Default.CloudUpload, null)
                 Spacer(Modifier.width(8.dp))
-                Text("Upload file")
+                Text("Upload files")
             }
             OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp)) {
                 Icon(Icons.Default.Sync, null)
