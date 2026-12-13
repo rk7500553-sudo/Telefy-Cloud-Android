@@ -61,15 +61,19 @@ private fun TelefyApp() {
     var selected by remember { mutableStateOf(Tab.Home) }
     var phone by remember { mutableStateOf("") }
     val credentialStore = remember { TelegramApiCredentialsStore(context) }
-    var apiId by remember { mutableStateOf(credentialStore.apiId()) }
-    var apiHash by remember { mutableStateOf(credentialStore.apiHash()) }
+    val apiId = BuildConfig.TELEGRAM_API_ID
+    val apiHash = BuildConfig.TELEGRAM_API_HASH
+    val apiConfigured = apiId.toIntOrNull()?.let { it > 0 } == true &&
+        apiHash.matches(Regex("^[a-fA-F0-9]{32}$"))
     var countryCode by remember { mutableStateOf("+880") }
-    var credentialMessage by remember { mutableStateOf<String?>(null) }
-    var credentialsSaved by remember { mutableStateOf(credentialStore.hasCredentials()) }
     val telegramAuthState = remember { mutableStateOf(TelegramAuthUiState()) }
     val telegramManager = remember { TelegramClientManager(context, credentialStore) { state -> telegramAuthState.value = state } }
-    LaunchedEffect(credentialsSaved, apiId, apiHash) {
-        if (credentialsSaved) telegramManager.initialize(apiId, apiHash)
+    LaunchedEffect(apiId, apiHash) {
+        if (apiConfigured) telegramManager.initialize(apiId, apiHash)
+        else telegramAuthState.value = TelegramAuthUiState(
+            TelegramAuthUiState.Stage.ERROR,
+            "Telegram login is not configured in this app build. Please contact the app developer."
+        )
     }
     var loginCode by remember { mutableStateOf("") }
     var twoStepPassword by remember { mutableStateOf("") }
@@ -206,40 +210,19 @@ private fun TelefyApp() {
                             }
                         )
                     } else ConnectTelegramScreen(
-                        apiId = apiId,
-                        onApiIdChange = { apiId = it.filter(Char::isDigit).take(12); credentialMessage = null },
-                        apiHash = apiHash,
-                        onApiHashChange = { apiHash = it.filter { ch -> ch.isLetterOrDigit() }.take(32); credentialMessage = null },
+                        apiConfigured = apiConfigured,
                         countryCode = countryCode,
                         onCountryCodeChange = { countryCode = it.filter { ch -> ch.isDigit() || ch == '+' }.take(5) },
                         phone = phone,
                         onPhoneChange = { phone = it.filter(Char::isDigit).take(15) },
-                        credentialsSaved = credentialsSaved,
-                        credentialMessage = credentialMessage,
                         authState = telegramAuthState.value,
                         loginCode = loginCode,
                         onLoginCodeChange = { loginCode = it.filter(Char::isDigit).take(10) },
                         twoStepPassword = twoStepPassword,
                         onTwoStepPasswordChange = { twoStepPassword = it },
-                        onSaveCredentials = {
-                            try {
-                                credentialStore.save(apiId.trim(), apiHash.trim())
-                                credentialsSaved = true
-                                credentialMessage = "API credentials saved securely on this device."
-                            } catch (e: Exception) {
-                                credentialMessage = e.message ?: "Could not save API credentials."
-                            }
-                        },
                         onStartLogin = {
-                            try {
-                                credentialStore.save(apiId.trim(), apiHash.trim())
-                                credentialsSaved = true
-                                credentialMessage = null
-                                val fullPhone = "+" + countryCode.filter(Char::isDigit) + phone.filter(Char::isDigit)
-                                telegramManager.startLogin(apiId.trim(), apiHash.trim(), fullPhone)
-                            } catch (e: Exception) {
-                                credentialMessage = e.message ?: "Check your API credentials."
-                            }
+                            val fullPhone = "+" + countryCode.filter(Char::isDigit) + phone.filter(Char::isDigit)
+                            telegramManager.startLogin(apiId, apiHash, fullPhone)
                         },
                         onSubmitCode = { telegramManager.submitCode(loginCode) },
                         onSubmitPassword = { telegramManager.submitPassword(twoStepPassword) },
@@ -487,29 +470,22 @@ private fun formatFileSize(bytes: Long): String {
 
 @Composable
 private fun ConnectTelegramScreen(
-    apiId: String,
-    onApiIdChange: (String) -> Unit,
-    apiHash: String,
-    onApiHashChange: (String) -> Unit,
+    apiConfigured: Boolean,
     countryCode: String,
     onCountryCodeChange: (String) -> Unit,
     phone: String,
     onPhoneChange: (String) -> Unit,
-    credentialsSaved: Boolean,
-    credentialMessage: String?,
     authState: TelegramAuthUiState,
     loginCode: String,
     onLoginCodeChange: (String) -> Unit,
     twoStepPassword: String,
     onTwoStepPasswordChange: (String) -> Unit,
-    onSaveCredentials: () -> Unit,
     onStartLogin: () -> Unit,
     onSubmitCode: () -> Unit,
     onSubmitPassword: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit
 ) {
-    var showApiHash by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -533,49 +509,11 @@ private fun ConnectTelegramScreen(
             color = Muted, fontSize = 15.sp, lineHeight = 22.sp
         )
         Spacer(Modifier.height(22.dp))
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Telegram API credentials", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text("Enter your app API ID and API Hash from my.telegram.org. These are app credentials, not your Telegram password.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-            OutlinedTextField(
-                value = apiId,
-                onValueChange = onApiIdChange,
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("API ID") },
-                placeholder = { Text("Example: 12345678") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                shape = RoundedCornerShape(18.dp)
+        if (!apiConfigured) {
+            Text(
+                "Telegram login is unavailable because this app build has no API configuration. Please contact the app developer.",
+                color = Color(0xFFB3261E), fontSize = 13.sp, lineHeight = 19.sp
             )
-            OutlinedTextField(
-                value = apiHash,
-                onValueChange = onApiHashChange,
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("API Hash") },
-                placeholder = { Text("32-character API Hash") },
-                visualTransformation = if (showApiHash) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { showApiHash = !showApiHash }) {
-                        Icon(if (showApiHash) Icons.Default.VisibilityOff else Icons.Default.Visibility, "Show or hide API Hash")
-                    }
-                },
-                shape = RoundedCornerShape(18.dp)
-            )
-            Button(
-                onClick = onSaveCredentials,
-                enabled = apiId.toLongOrNull() != null && apiHash.matches(Regex("^[a-fA-F0-9]{32}$")),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Ink)
-            ) {
-                Icon(Icons.Default.Lock, null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (credentialsSaved) "Update API credentials" else "Save API credentials")
-            }
-            if (credentialMessage != null) {
-                Text(credentialMessage, color = if (credentialsSaved && credentialMessage.contains("saved", true)) Color(0xFF267A45) else Color(0xFFB3261E), fontSize = 13.sp)
-            }
-            Text("API Hash is encrypted with Android Keystore on this device. Do not share it or commit it to GitHub.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
         Spacer(Modifier.height(24.dp))
         Divider(color = Color(0xFFDDDCDA))
@@ -606,7 +544,7 @@ private fun ConnectTelegramScreen(
             )
         }
         Spacer(Modifier.height(10.dp))
-        Text("Use your country code and phone number. Telegram will send a login code when the official MTProto login engine is connected.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        Text("Enter your Telegram phone number. Telegram will send a login code to your signed-in devices.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
         Spacer(Modifier.height(16.dp))
         when (authState.stage) {
             TelegramAuthUiState.Stage.WAITING_FOR_CODE,
@@ -666,8 +604,7 @@ private fun ConnectTelegramScreen(
                     onClick = onStartLogin,
                     enabled = authState.stage != TelegramAuthUiState.Stage.CONNECTING &&
                         authState.stage != TelegramAuthUiState.Stage.SENDING_CODE &&
-                        apiId.toLongOrNull() != null &&
-                        apiHash.matches(Regex("^[a-fA-F0-9]{32}$")) &&
+                        apiConfigured &&
                         phone.filter(Char::isDigit).length >= 7 &&
                         countryCode.filter(Char::isDigit).isNotBlank(),
                     modifier = Modifier.fillMaxWidth().height(58.dp),
