@@ -87,19 +87,33 @@ private fun TelefyApp() {
                 var preparationError: String? = null
                 for (uri in uris) {
                     try {
-                        val name = withContext(Dispatchers.IO) {
-                            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                                if (cursor.moveToFirst()) cursor.getString(0) else null
-                            }?.takeIf { it.isNotBlank() } ?: "upload_${System.currentTimeMillis()}"
+                        val metadata = withContext(Dispatchers.IO) {
+                            context.contentResolver.query(
+                                uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null
+                            )?.use { cursor ->
+                                if (cursor.moveToFirst()) {
+                                    val displayName = cursor.getString(0)?.takeIf { it.isNotBlank() }
+                                        ?: "upload_${System.currentTimeMillis()}"
+                                    val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                                    val expectedSize = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else -1L
+                                    displayName to expectedSize
+                                } else null
+                            } ?: ("upload_${System.currentTimeMillis()}" to -1L)
                         }
+                        val name = metadata.first
+                        val expectedSize = metadata.second
                         val localCopy = withContext(Dispatchers.IO) {
-                            val uploadDir = File(context.cacheDir, "cloud_uploads").apply { mkdirs() }
+                            // Keep the byte-for-byte source in app files until TDLib confirms upload completion.
+                            val uploadDir = File(context.filesDir, "cloud_uploads").apply { mkdirs() }
                             val safeSuffix = name.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(48)
                             val destination = File.createTempFile("tfy_", "_$safeSuffix", uploadDir)
                             try {
-                                context.contentResolver.openInputStream(uri)?.use { input ->
+                                val copiedBytes = context.contentResolver.openInputStream(uri)?.use { input ->
                                     destination.outputStream().use { output -> input.copyTo(output) }
                                 } ?: throw IllegalStateException("Could not read $name.")
+                                if (expectedSize >= 0L && copiedBytes != expectedSize) {
+                                    throw IllegalStateException("File size changed while preparing $name. Please select it again.")
+                                }
                                 destination
                             } catch (error: Exception) {
                                 destination.delete()
@@ -121,20 +135,30 @@ private fun TelefyApp() {
         }
     }
     var pendingExportPath by remember { mutableStateOf<String?>(null) }
+    var pendingExportSize by remember { mutableStateOf(0L) }
     val cloudExportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val sourcePath = pendingExportPath
         if (uri != null && sourcePath != null) {
             try {
-                File(sourcePath).inputStream().use { input ->
+                val source = File(sourcePath)
+                val expectedSize = pendingExportSize
+                if (!source.isFile || (expectedSize > 0L && source.length() != expectedSize)) {
+                    throw IllegalStateException("Downloaded file is incomplete. Please download it again.")
+                }
+                val copiedBytes = source.inputStream().use { input ->
                     context.contentResolver.openOutputStream(uri)?.use { output -> input.copyTo(output) }
                         ?: throw IllegalStateException("Could not save file to the selected location.")
                 }
-                telegramAuthState.value = telegramAuthState.value.copy(message = "File saved to your device.")
+                if (expectedSize > 0L && copiedBytes != expectedSize) {
+                    throw IllegalStateException("Saved file size does not match the original. Please try again.")
+                }
+                telegramAuthState.value = telegramAuthState.value.copy(message = "Original file saved without compression.")
             } catch (error: Exception) {
                 telegramAuthState.value = telegramAuthState.value.copy(message = error.message ?: "Could not export file.")
             }
         }
         pendingExportPath = null
+        pendingExportSize = 0L
     }
     var rootUri by remember { mutableStateOf(prefs.getString("tree_uri", null)?.let(Uri::parse)) }
     var documents by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
@@ -229,6 +253,7 @@ private fun TelefyApp() {
                             onDownload = { telegramManager.downloadCloudFile(it) },
                             onSaveToDevice = { file ->
                                 pendingExportPath = file.downloadedPath
+                                pendingExportSize = file.size
                                 cloudExportPicker.launch(file.name)
                             },
                             onDelete = { telegramManager.deleteCloudFile(it) },
