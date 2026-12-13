@@ -84,6 +84,9 @@ jobs:
           find app/src/main/jniLibs -name 'libtdjni.so' -print
 
       - name: Build debug APK
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
           gradle --no-daemon assembleDebug
 
