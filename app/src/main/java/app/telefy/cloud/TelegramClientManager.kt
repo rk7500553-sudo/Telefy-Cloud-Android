@@ -13,7 +13,8 @@ data class TelegramAuthUiState(
     val message: String = "",
     val displayName: String = "",
     val cloudFiles: List<TelegramCloudFile> = emptyList(),
-    val cloudLoading: Boolean = false
+    val cloudLoading: Boolean = false,
+    val canLoadMore: Boolean = false
 ) {
     enum class Stage {
         IDLE, CONNECTING, SENDING_CODE, WAITING_FOR_CODE, CHECKING_CODE,
@@ -47,6 +48,8 @@ class TelegramClientManager(
     @Volatile private var phoneRequestSent = false
     @Volatile private var savedMessagesChatId: Long = 0L
     @Volatile private var latestCloudFiles: List<TelegramCloudFile> = emptyList()
+    @Volatile private var oldestLoadedMessageId: Long = 0L
+    @Volatile private var canLoadMoreSavedMessages: Boolean = false
 
     private fun publish(state: TelegramAuthUiState) {
         mainHandler.post { onStateChanged(state) }
@@ -208,23 +211,62 @@ class TelegramClientManager(
     }
 
     private fun loadSavedMessages(chatId: Long) {
+        oldestLoadedMessageId = 0L
+        canLoadMoreSavedMessages = false
+        requestSavedMessagesPage(chatId, loadOlder = false)
+    }
+
+    fun loadMoreSavedMessages() {
+        val chatId = savedMessagesChatId
+        if (chatId == 0L || !canLoadMoreSavedMessages || oldestLoadedMessageId == 0L) return
+        requestSavedMessagesPage(chatId, loadOlder = true)
+    }
+
+    private fun requestSavedMessagesPage(chatId: Long, loadOlder: Boolean) {
         val activeClient = client
         if (activeClient == null) {
-            publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Telegram is not connected. Reconnect and try again."))
+            publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Telegram is not connected. Reconnect and try again.", cloudFiles = latestCloudFiles))
             return
         }
-        publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Loading Saved Messages…", cloudFiles = latestCloudFiles, cloudLoading = true))
-        activeClient.send(TdApi.GetChatHistory(chatId, 0L, 0, 100, false)) { result ->
+        val offsetMessageId = if (loadOlder) oldestLoadedMessageId else 0L
+        publish(TelegramAuthUiState(
+            TelegramAuthUiState.Stage.AUTHORIZED,
+            if (loadOlder) "Loading older files…" else "Loading Saved Messages…",
+            cloudFiles = latestCloudFiles,
+            cloudLoading = true,
+            canLoadMore = canLoadMoreSavedMessages
+        ))
+        activeClient.send(TdApi.GetChatHistory(chatId, offsetMessageId, 0, 100, false)) { result ->
             if (result is TdApi.Messages) {
-                latestCloudFiles = result.messages.mapNotNull { toCloudFile(it) }.distinctBy { it.messageId }.sortedByDescending { it.messageId }
-                val status = if (latestCloudFiles.isEmpty()) {
-                    "Saved Messages opened, but no supported files were found in the latest 100 messages."
-                } else {
-                    "Loaded ${latestCloudFiles.size} files from Saved Messages."
+                val page = result.messages
+                val oldestInPage = page.minOfOrNull { it.id } ?: 0L
+                if (oldestInPage > 0L) {
+                    oldestLoadedMessageId = if (oldestLoadedMessageId == 0L) oldestInPage else minOf(oldestLoadedMessageId, oldestInPage)
                 }
-                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, status, cloudFiles = latestCloudFiles))
+                canLoadMoreSavedMessages = page.size >= 100 && oldestInPage > 0L
+                val pageFiles = page.mapNotNull { toCloudFile(it) }
+                latestCloudFiles = (if (loadOlder) latestCloudFiles + pageFiles else pageFiles)
+                    .distinctBy { it.messageId }
+                    .sortedByDescending { it.messageId }
+                val status = when {
+                    latestCloudFiles.isEmpty() && canLoadMoreSavedMessages -> "No supported files on this page. Load older messages to continue."
+                    latestCloudFiles.isEmpty() -> "Saved Messages opened. No supported files were found."
+                    loadOlder -> "Loaded older messages. Showing ${latestCloudFiles.size} files."
+                    else -> "Loaded ${latestCloudFiles.size} files from Saved Messages."
+                }
+                publish(TelegramAuthUiState(
+                    TelegramAuthUiState.Stage.AUTHORIZED,
+                    status,
+                    cloudFiles = latestCloudFiles,
+                    canLoadMore = canLoadMoreSavedMessages
+                ))
             } else if (result is TdApi.Error) {
-                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Could not load Saved Messages: ${result.message}", cloudFiles = latestCloudFiles))
+                publish(TelegramAuthUiState(
+                    TelegramAuthUiState.Stage.AUTHORIZED,
+                    "Could not load Saved Messages: ${result.message}",
+                    cloudFiles = latestCloudFiles,
+                    canLoadMore = canLoadMoreSavedMessages
+                ))
             }
         }
     }
