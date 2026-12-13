@@ -368,6 +368,7 @@ class TelegramClientManager(
             val sourcePath = file.local.path
             if (sourcePath.isNotBlank() && pendingUploadSources.remove(sourcePath)) {
                 File(sourcePath).delete()
+                File(sourcePath).parentFile?.delete()
             }
         }
         publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "File status updated.", cloudFiles = list))
@@ -447,6 +448,7 @@ class TelegramClientManager(
                 if (!source.isFile || source.length() <= 0L) {
                     failed++
                     source.delete()
+                    source.parentFile?.delete()
                     sendNext()
                 } else {
                     publish(TelegramAuthUiState(
@@ -463,6 +465,7 @@ class TelegramClientManager(
                             failed++
                             pendingUploadSources.remove(source.absolutePath)
                             source.delete()
+                            source.parentFile?.delete()
                         } else {
                             uploaded++
                         }
