@@ -7,6 +7,7 @@ import android.os.Looper
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 data class TelegramCloudFolder(val chatId: Long, val title: String)
 
@@ -56,6 +57,8 @@ class TelegramClientManager(
     @Volatile private var knownFolders: List<TelegramCloudFolder> = emptyList()
     private val folderPrefs = appContext.getSharedPreferences("telegram_cloud_folders", Context.MODE_PRIVATE)
     @Volatile private var latestCloudFiles: List<TelegramCloudFile> = emptyList()
+    // Source files must remain intact until TDLib reports that the remote upload is complete.
+    private val pendingUploadSources = ConcurrentHashMap.newKeySet<String>()
 
     init { knownFolders = loadStoredFolders() }
 
@@ -358,6 +361,15 @@ class TelegramClientManager(
             (file.local.downloadedSize.toDouble() / file.size.coerceAtLeast(1L) * 100).toInt().coerceIn(0, 99)
         list[index] = item.copy(downloadedPath = if (progress == 100) file.local.path else item.downloadedPath, progress = progress)
         latestCloudFiles = list
+
+        // Upload completion is separate from SendMessage's initial acknowledgement.
+        // Never delete the local source while TDLib is still reading/uploading it.
+        if (file.remote.isUploadingCompleted) {
+            val sourcePath = file.local.path
+            if (sourcePath.isNotBlank() && pendingUploadSources.remove(sourcePath)) {
+                File(sourcePath).delete()
+            }
+        }
         publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "File status updated.", cloudFiles = list))
     }
 
@@ -431,16 +443,31 @@ class TelegramClientManager(
                 val itemNumber = nextIndex + 1
                 nextIndex++
                 val (localPath, fileName) = current
-                publish(TelegramAuthUiState(
-                    TelegramAuthUiState.Stage.AUTHORIZED,
-                    "Uploading $itemNumber of ${files.size}: $fileName",
-                    cloudFiles = latestCloudFiles
-                ))
-                val document = TdApi.InputDocument(TdApi.InputFileLocal(localPath), null, false)
-                val input = TdApi.InputMessageDocument(document, TdApi.FormattedText(fileName, emptyArray()))
-                telegramClient.send(TdApi.SendMessage(chatId, null, null, null, null, input)) { result ->
-                    if (result is TdApi.Error) failed++ else uploaded++
+                val source = File(localPath)
+                if (!source.isFile || source.length() <= 0L) {
+                    failed++
+                    source.delete()
                     sendNext()
+                } else {
+                    publish(TelegramAuthUiState(
+                        TelegramAuthUiState.Stage.AUTHORIZED,
+                        "Uploading original file $itemNumber of ${files.size}: $fileName",
+                        cloudFiles = latestCloudFiles
+                    ))
+                    // Always send as a Telegram document: no photo/video transcoding or resizing.
+                    val document = TdApi.InputDocument(TdApi.InputFileLocal(localPath), null, false)
+                    val input = TdApi.InputMessageDocument(document, TdApi.FormattedText(fileName, emptyArray()))
+                    pendingUploadSources.add(source.absolutePath)
+                    telegramClient.send(TdApi.SendMessage(chatId, null, null, null, null, input)) { result ->
+                        if (result is TdApi.Error) {
+                            failed++
+                            pendingUploadSources.remove(source.absolutePath)
+                            source.delete()
+                        } else {
+                            uploaded++
+                        }
+                        sendNext()
+                    }
                 }
             }
         }
