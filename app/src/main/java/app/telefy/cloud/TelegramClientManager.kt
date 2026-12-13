@@ -367,7 +367,7 @@ class TelegramClientManager(
         val activeClient = client
         if (activeClient == null) { publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Connect Telegram before creating a folder.")); return }
         publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Creating private Telegram group…", cloudFiles = latestCloudFiles, cloudLoading = true))
-        activeClient.send(TdApi.CreateNewSupergroupChat(title, false, "Private file storage created by Telefy Cloud")) { result ->
+        activeClient.send(TdApi.CreateNewSupergroupChat(title, false, false, "Private file storage created by Telefy Cloud", null, 0, false)) { result ->
             if (result is TdApi.Chat) {
                 val folder = TelegramCloudFolder(result.id, title)
                 knownFolders = (knownFolders.filterNot { it.chatId == result.id } + folder).sortedBy { it.title.lowercase() }
