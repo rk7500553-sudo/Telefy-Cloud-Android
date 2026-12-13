@@ -11,13 +11,25 @@ import java.io.File
 data class TelegramAuthUiState(
     val stage: Stage = Stage.IDLE,
     val message: String = "",
-    val displayName: String = ""
+    val displayName: String = "",
+    val cloudFiles: List<TelegramCloudFile> = emptyList(),
+    val cloudLoading: Boolean = false
 ) {
     enum class Stage {
         IDLE, CONNECTING, SENDING_CODE, WAITING_FOR_CODE, CHECKING_CODE,
         WAITING_FOR_PASSWORD, CHECKING_PASSWORD, AUTHORIZED, ERROR
     }
 }
+
+data class TelegramCloudFile(
+    val messageId: Long,
+    val fileId: Int,
+    val name: String,
+    val mimeType: String,
+    val size: Long,
+    val downloadedPath: String = "",
+    val progress: Int = 0
+)
 
 /**
  * Real Telegram user authentication backed by Telegram's official TDLib Java/JNI client.
@@ -33,6 +45,8 @@ class TelegramClientManager(
     @Volatile private var client: Client? = null
     @Volatile private var pendingPhoneNumber: String = ""
     @Volatile private var phoneRequestSent = false
+    @Volatile private var savedMessagesChatId: Long = 0L
+    @Volatile private var latestCloudFiles: List<TelegramCloudFile> = emptyList()
 
     private fun publish(state: TelegramAuthUiState) {
         mainHandler.post { onStateChanged(state) }
@@ -134,6 +148,7 @@ class TelegramClientManager(
                     if (result is TdApi.User) {
                         val name = listOf(result.firstName, result.lastName).filter { it.isNotBlank() }.joinToString(" ")
                         publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Telegram account connected successfully.", name))
+                        openSavedMessages(result.id)
                     } else {
                         publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Telegram account connected successfully."))
                     }
