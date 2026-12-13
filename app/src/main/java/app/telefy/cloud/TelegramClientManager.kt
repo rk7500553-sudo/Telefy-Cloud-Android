@@ -396,18 +396,56 @@ class TelegramClientManager(
         }
     }
 
-    fun uploadFile(localPath: String, fileName: String) {
+    fun uploadFile(localPath: String, fileName: String) = uploadFiles(listOf(localPath to fileName))
+
+    /**
+     * Uploads a batch in order so multiple large files do not overwhelm the
+     * Telegram client or the device. Each temporary source file is removed
+     * after TDLib has finished processing that upload.
+     */
+    fun uploadFiles(files: List<Pair<String, String>>) {
+        if (files.isEmpty()) return
         val chatId = activeCloudChatId.takeIf { it != 0L } ?: savedMessagesChatId
-        if (chatId == 0L) {
-            publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Saved Messages is not ready yet.", cloudFiles = latestCloudFiles))
+        val telegramClient = client
+        if (chatId == 0L || telegramClient == null) {
+            files.forEach { File(it.first).delete() }
+            publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Telegram is not ready. Please reconnect and try again.", cloudFiles = latestCloudFiles))
             return
         }
-        val document = TdApi.InputDocument(TdApi.InputFileLocal(localPath), null, false)
-        val input = TdApi.InputMessageDocument(document, TdApi.FormattedText(fileName, emptyArray()))
-        client?.send(TdApi.SendMessage(chatId, null, null, null, null, input)) { result ->
-            if (result is TdApi.Error) publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, "Upload failed: ${result.message}", cloudFiles = latestCloudFiles))
-            else loadSavedMessages(chatId)
+
+        var uploaded = 0
+        var failed = 0
+        var nextIndex = 0
+        lateinit var sendNext: () -> Unit
+        sendNext = {
+            if (nextIndex >= files.size) {
+                loadSavedMessages(chatId)
+                val summary = if (failed == 0) {
+                    "Uploaded $uploaded of ${files.size} files."
+                } else {
+                    "Uploaded $uploaded of ${files.size}; $failed failed. Please retry the failed files."
+                }
+                publish(TelegramAuthUiState(TelegramAuthUiState.Stage.AUTHORIZED, summary, cloudFiles = latestCloudFiles))
+            } else {
+                val current = files[nextIndex]
+                val itemNumber = nextIndex + 1
+                nextIndex++
+                val (localPath, fileName) = current
+                publish(TelegramAuthUiState(
+                    TelegramAuthUiState.Stage.AUTHORIZED,
+                    "Uploading $itemNumber of ${files.size}: $fileName",
+                    cloudFiles = latestCloudFiles
+                ))
+                val document = TdApi.InputDocument(TdApi.InputFileLocal(localPath), null, false)
+                val input = TdApi.InputMessageDocument(document, TdApi.FormattedText(fileName, emptyArray()))
+                telegramClient.send(TdApi.SendMessage(chatId, null, null, null, null, input)) { result ->
+                    File(localPath).delete()
+                    if (result is TdApi.Error) failed++ else uploaded++
+                    sendNext()
+                }
+            }
         }
+        sendNext()
     }
 
     fun deleteCloudFile(messageId: Long) {
