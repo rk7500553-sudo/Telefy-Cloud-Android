@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -50,7 +54,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y php-cli perl gperf ninja-build
 
+      - name: Cache official TDLib Android outputs
+        id: tdlib-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            tdlib-source/example/android/tdlib
+            tdlib-source/example/android/third-party/openssl
+          key: tdlib-ba53e6a-ndk27.2.12479018-${{ runner.os }}
+
       - name: Build official TDLib for Android
+        if: steps.tdlib-cache.outputs.cache-hit != 'true'
         working-directory: tdlib-source/example/android
         run: |
           test -d "$ANDROID_SDK_ROOT"
@@ -72,6 +86,17 @@ jobs:
       - name: Build debug APK
         run: |
           gradle --no-daemon assembleDebug
+
+      - name: Verify APK package and TDLib native ABIs
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          unzip -t "$APK" >/dev/null
+          "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.telefy.cloud'"
+          for ABI in arm64-v8a armeabi-v7a x86_64 x86; do
+            unzip -l "$APK" | grep -q "lib/$ABI/libtdjni.so"
+          done
+          echo "APK archive, package ID and all four TDLib JNI ABIs verified."
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
