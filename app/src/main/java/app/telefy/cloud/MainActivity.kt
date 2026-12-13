@@ -751,10 +751,10 @@ private fun SavedMessagesScreen(
         }
         if (activeFolder == null) {
             Spacer(Modifier.height(14.dp))
-            Text("Your private folders", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-            Text("Each folder is a private Telegram group", color = Muted, fontSize = 13.sp)
+            Text("Your Telegram groups & channels", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+            Text("Groups and channels created by your Telegram account", color = Muted, fontSize = 13.sp)
             if (state.folders.isEmpty()) {
-                Text("No folders yet. Create one to keep files separate.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp))
+                Text("No created groups or channels found yet. Tap Sync to check again, or create a private folder.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp))
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
                     state.folders.forEach { folder ->
@@ -767,7 +767,7 @@ private fun SavedMessagesScreen(
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(folder.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text("Private Telegram group", color = Muted, fontSize = 12.sp)
+                                Text(folder.kind, color = Muted, fontSize = 12.sp)
                             }
                             Icon(Icons.Default.ChevronRight, null, tint = Muted)
                         }
@@ -780,7 +780,7 @@ private fun SavedMessagesScreen(
         } else {
             Spacer(Modifier.height(14.dp))
             Text(activeFolder.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-            Text("Files stored in this private Telegram group", color = Muted, fontSize = 13.sp)
+            Text("Files and media stored in this Telegram ${activeFolder.kind.lowercase()}", color = Muted, fontSize = 13.sp)
         }
         Spacer(Modifier.height(10.dp))
         if (state.cloudLoading) {
@@ -792,9 +792,9 @@ private fun SavedMessagesScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.Cloud, null, tint = Muted, modifier = Modifier.size(58.dp))
                     Spacer(Modifier.height(12.dp))
-                    Text(if (state.cloudLoading) "Loading your cloud files…" else "No files found in Saved Messages", color = Muted)
+                    Text(if (state.cloudLoading) "Loading your cloud files…" else if (activeFolder != null) "No media or documents in ${activeFolder.title}" else "No files found in Saved Messages", color = Muted)
                     Spacer(Modifier.height(6.dp))
-                    Text("Upload a file to store it in your Telegram account.", color = Muted, fontSize = 12.sp)
+                    Text(if (activeFolder != null) "Upload files here to store them in this ${activeFolder.kind.lowercase()}." else "Upload a file to store it in your Telegram account.", color = Muted, fontSize = 12.sp)
                     if (state.canLoadMore) {
                         Spacer(Modifier.height(12.dp))
                         OutlinedButton(onClick = onLoadMore, enabled = !state.cloudLoading) { Text("Load older messages") }
